@@ -8,6 +8,7 @@ import { PasswordForm } from '@/components/dashboard/PasswordForm'
 import { PasswordGenerator } from '@/components/dashboard/PasswordGenerator'
 import { Plus, LogOut, Settings, Key } from 'lucide-react'
 
+
 interface Password {
   id: string
   title: string
