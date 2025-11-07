@@ -5,18 +5,11 @@ import { encryptWithPassword, decryptWithPassword } from '@/lib/encryption'
 
 export async function POST(request: NextRequest) {
   try {
-    const { method, phoneNumber, masterPassword } = await request.json()
+    const { method, masterPassword } = await request.json()
 
-    if (!method || !['totp', 'email', 'sms', 'totp+email', 'totp+sms'].includes(method)) {
+    if (!method || !['totp', 'email', 'totp+email'].includes(method)) {
       return NextResponse.json(
-        { error: 'Invalid MFA method' },
-        { status: 400 }
-      )
-    }
-
-    if ((method === 'sms' || method.includes('sms')) && !phoneNumber) {
-      return NextResponse.json(
-        { error: 'Phone number is required for SMS MFA' },
+        { error: 'Invalid MFA method. Supported methods: totp, email, totp+email' },
         { status: 400 }
       )
     }
@@ -51,7 +44,6 @@ export async function POST(request: NextRequest) {
     let totpSecret = null
     let totpURI = null
     let encryptedTotpSecret = null
-    let encryptedPhoneNumber = null
 
     // Generate TOTP secret if needed
     if (method === 'totp' || method.includes('totp')) {
@@ -66,15 +58,6 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // Encrypt phone number if needed
-    if (method === 'sms' || method.includes('sms')) {
-      encryptedPhoneNumber = await encryptWithPassword(
-        phoneNumber,
-        masterPassword,
-        encryptionKeySalt
-      )
-    }
-
     // Update user record (but don't enable MFA yet - user needs to verify first)
     const updateData: any = {
       mfa_method: method,
@@ -82,10 +65,6 @@ export async function POST(request: NextRequest) {
 
     if (encryptedTotpSecret) {
       updateData.totp_secret = encryptedTotpSecret
-    }
-
-    if (encryptedPhoneNumber) {
-      updateData.phone_number = encryptedPhoneNumber
     }
 
     const { error: updateError } = await supabase

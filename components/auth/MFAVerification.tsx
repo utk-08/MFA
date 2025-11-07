@@ -33,8 +33,8 @@ export function MFAVerification() {
     setMfaMethod(method)
     setMasterPassword(password)
 
-    // Auto-send code for email/SMS
-    if (method === 'email' || method === 'sms' || method.includes('email') || method.includes('sms')) {
+    // Auto-send code for email
+    if (method === 'email' || method.includes('email')) {
       sendCode()
     }
   }, [router])
@@ -156,9 +156,7 @@ export function MFAVerification() {
   const getMethodLabel = () => {
     if (mfaMethod === 'totp') return 'Authenticator App'
     if (mfaMethod === 'email') return 'Email'
-    if (mfaMethod === 'sms') return 'SMS'
     if (mfaMethod === 'totp+email') return 'Authenticator App or Email'
-    if (mfaMethod === 'totp+sms') return 'Authenticator App or SMS'
     return 'MFA'
   }
 
@@ -201,7 +199,7 @@ export function MFAVerification() {
           {isLoading ? 'Verifying...' : 'Verify'}
         </Button>
 
-        {(mfaMethod === 'email' || mfaMethod === 'sms' || mfaMethod.includes('email') || mfaMethod.includes('sms')) && (
+        {(mfaMethod === 'email' || mfaMethod.includes('email')) && (
           <div className="text-center">
             <button
               onClick={sendCode}

@@ -59,8 +59,18 @@ export function SignupForm() {
       const result = await response.json()
 
       if (!response.ok) {
-        setError(result.error || 'Failed to create account')
+        const errorMessage = result.error || 'Failed to create account'
+        setError(errorMessage)
         setIsLoading(false)
+        
+        // If setup is required, show a link to the env-check page
+        if (result.setupRequired) {
+          setTimeout(() => {
+            if (confirm('Supabase is not configured. Would you like to see setup instructions?')) {
+              window.location.href = '/env-check'
+            }
+          }, 100)
+        }
         return
       }
 

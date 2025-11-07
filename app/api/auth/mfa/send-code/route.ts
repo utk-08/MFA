@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient, createServiceClient } from '@/lib/supabase/server'
 import { generateMFACode, hashMFACode } from '@/lib/mfa'
-import { decryptWithPassword } from '@/lib/encryption'
+import { sendMFAEmail } from '@/lib/email'
 
 export async function POST(request: NextRequest) {
   try {
@@ -14,7 +14,18 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    const supabase = createServiceClient()
+    let supabase
+    try {
+      supabase = createServiceClient()
+    } catch (error: any) {
+      return NextResponse.json(
+        { 
+          error: error.message || 'Supabase configuration error. Please check your environment variables.',
+          setupRequired: true
+        },
+        { status: 500 }
+      )
+    }
 
     // Get MFA session
     const { data: mfaSession, error: sessionError } = await supabase
@@ -62,64 +73,30 @@ export async function POST(request: NextRequest) {
       })
       .eq('id', mfaSession.id)
 
-    // Send code via email or SMS
+    // Send code via email
     if (method === 'email' || method.includes('email')) {
-      // Send email via Supabase
-      const { error: emailError } = await supabase.auth.resend({
-        type: 'signup',
-        email: user.email,
-        options: {
-          data: {
-            mfa_code: code,
-          },
-        },
-      })
+      try {
+        // Use email service to send MFA code
+        const emailResult = await sendMFAEmail(user.email, code)
 
-      // For development, we'll use a simple approach
-      // In production, use Supabase's email service or custom SMTP
-      console.log(`MFA Code for ${user.email}: ${code}`)
-
-      if (emailError) {
-        console.error('Email error:', emailError)
-        // Continue anyway for development
+        if (!emailResult.success) {
+          console.error('Email sending failed:', emailResult.error)
+          
+          // In development, always log the code for testing
+          if (process.env.NODE_ENV === 'development') {
+            console.log(`[DEV] MFA Code for ${user.email}: ${code}`)
+            console.log(`[DEV] To send real emails, configure RESEND_API_KEY or SMTP in Supabase Dashboard`)
+          }
+        } else {
+          console.log(`MFA email sent successfully to ${user.email}`)
+        }
+      } catch (error) {
+        console.error('Email sending error:', error)
+        // In development, log the code for testing
+        if (process.env.NODE_ENV === 'development') {
+          console.log(`[DEV] MFA Code for ${user.email}: ${code}`)
+        }
       }
-    }
-
-    if (method === 'sms' || method.includes('sms')) {
-      // Decrypt phone number
-      if (!masterPassword) {
-        return NextResponse.json(
-          { error: 'Master password required for SMS' },
-          { status: 400 }
-        )
-      }
-
-      const encryptionKeySalt = user.encryption_key_salt
-
-      if (!user.phone_number) {
-        return NextResponse.json(
-          { error: 'Phone number not configured' },
-          { status: 400 }
-        )
-      }
-
-      const phoneNumber = await decryptWithPassword(
-        user.phone_number,
-        masterPassword,
-        encryptionKeySalt
-      )
-
-      // Send SMS via Supabase (requires Twilio or similar)
-      // For development, log the code
-      console.log(`MFA Code for ${phoneNumber}: ${code}`)
-
-      // In production, use Supabase's SMS service
-      // const { error: smsError } = await supabase.auth.signInWithOtp({
-      //   phone: phoneNumber,
-      //   options: {
-      //     data: { mfa_code: code }
-      //   }
-      // })
     }
 
     return NextResponse.json({

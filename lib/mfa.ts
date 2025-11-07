@@ -1,5 +1,5 @@
 /**
- * MFA utilities for TOTP, Email, and SMS verification
+ * MFA utilities for TOTP and Email verification
  */
 
 import { authenticator } from 'otplib'
@@ -47,7 +47,7 @@ export function generateTOTPURI(
 }
 
 /**
- * Generate a random 6-digit code for Email/SMS
+ * Generate a random 6-digit code for Email MFA
  */
 export function generateMFACode(): string {
   return Math.floor(100000 + Math.random() * 900000).toString()

@@ -86,6 +86,12 @@ export default function EnvCheckPage() {
               <p className="text-xs text-muted-foreground">
                 Your Supabase service role key (found in Settings → API, keep this secret!)
               </p>
+              <div className="mt-2 p-2 bg-yellow-50 dark:bg-yellow-900/20 rounded border border-yellow-200 dark:border-yellow-800">
+                <p className="text-xs text-yellow-800 dark:text-yellow-200">
+                  <strong>Required for:</strong> User registration, login, password management, and MFA setup.
+                  This key has admin privileges - never commit it to version control!
+                </p>
+              </div>
             </div>
           </div>
 

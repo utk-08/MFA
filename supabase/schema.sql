@@ -8,9 +8,8 @@ CREATE TABLE IF NOT EXISTS public.users (
     master_password_hash TEXT NOT NULL,
     encryption_key_salt TEXT NOT NULL,
     mfa_enabled BOOLEAN DEFAULT FALSE,
-    mfa_method TEXT CHECK (mfa_method IN ('totp', 'email', 'sms', 'totp+email', 'totp+sms')),
+    mfa_method TEXT CHECK (mfa_method IN ('totp', 'email', 'totp+email')),
     totp_secret TEXT,
-    phone_number TEXT,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT TIMEZONE('utc'::text, NOW()) NOT NULL,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT TIMEZONE('utc'::text, NOW()) NOT NULL
 );

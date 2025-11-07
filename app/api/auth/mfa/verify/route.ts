@@ -14,7 +14,18 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    const supabase = createServiceClient()
+    let supabase
+    try {
+      supabase = createServiceClient()
+    } catch (error: any) {
+      return NextResponse.json(
+        { 
+          error: error.message || 'Supabase configuration error. Please check your environment variables.',
+          setupRequired: true
+        },
+        { status: 500 }
+      )
+    }
 
     // Get MFA session
     const { data: mfaSession, error: sessionError } = await supabase
@@ -75,11 +86,36 @@ export async function POST(request: NextRequest) {
         encryptionKeySalt
       )
       isValid = verifyTOTPToken(code, totpSecret)
-    } else if (method === 'email' || method === 'sms') {
+    } else if (method === 'email') {
       // Verify code from session
       if (mfaSession.code) {
         isValid = await verifyMFACode(code, mfaSession.code)
       }
+    } else if (method === 'totp+email') {
+      // For combined method, try both
+      let totpValid = false
+      let emailValid = false
+      
+      // Try TOTP first
+      if (user.totp_secret) {
+        try {
+          const totpSecret = await decryptWithPassword(
+            user.totp_secret,
+            masterPassword,
+            encryptionKeySalt
+          )
+          totpValid = verifyTOTPToken(code, totpSecret)
+        } catch (error) {
+          // TOTP verification failed, try email
+        }
+      }
+      
+      // Try email code
+      if (mfaSession.code) {
+        emailValid = await verifyMFACode(code, mfaSession.code)
+      }
+      
+      isValid = totpValid || emailValid
     }
 
     if (!isValid) {

@@ -14,7 +14,18 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    const supabase = createServiceClient()
+    let supabase
+    try {
+      supabase = createServiceClient()
+    } catch (error: any) {
+      return NextResponse.json(
+        { 
+          error: error.message || 'Supabase configuration error. Please check your environment variables.',
+          setupRequired: true
+        },
+        { status: 500 }
+      )
+    }
 
     // Authenticate with Supabase
     const { data: authData, error: authError } = await supabase.auth.signInWithPassword({
@@ -142,10 +153,22 @@ export async function POST(request: NextRequest) {
       session: authData.session,
       encryptionKeySalt,
     })
-  } catch (error) {
+  } catch (error: any) {
     console.error('Login error:', error)
+    
+    // Check if it's an environment variable error
+    if (error.message && error.message.includes('Missing Supabase')) {
+      return NextResponse.json(
+        { 
+          error: error.message,
+          setupRequired: true
+        },
+        { status: 500 }
+      )
+    }
+    
     return NextResponse.json(
-      { error: 'Internal server error' },
+      { error: error.message || 'Internal server error' },
       { status: 500 }
     )
   }

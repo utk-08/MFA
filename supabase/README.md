@@ -17,13 +17,14 @@ SUPABASE_SERVICE_ROLE_KEY=your_service_role_key
 
 ## Email Configuration (for Email MFA)
 
-1. Go to Authentication > Providers > Email in Supabase dashboard
-2. Configure your email settings (you can use Supabase's built-in email service for development)
-3. For production, configure a custom SMTP server
+See [../SUPABASE_EMAIL_SETUP.md](../SUPABASE_EMAIL_SETUP.md) for detailed email setup instructions.
 
-## SMS Configuration (for SMS MFA)
+### Quick Setup:
 
-1. Go to Authentication > Providers > Phone in Supabase dashboard
-2. Configure Twilio or another SMS provider
-3. Add your API keys to the Supabase dashboard
+1. Go to Supabase Dashboard → Settings → Auth → SMTP Settings
+2. Enable Custom SMTP
+3. Configure your SMTP provider (Resend, SendGrid, etc.)
+4. Test email sending
+
+For development, MFA codes are logged to the console.
 

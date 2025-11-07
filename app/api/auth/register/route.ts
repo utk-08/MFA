@@ -99,10 +99,22 @@ export async function POST(request: NextRequest) {
         email: authData.user.email,
       },
     })
-  } catch (error) {
+  } catch (error: any) {
     console.error('Registration error:', error)
+    
+    // Check if it's an environment variable error
+    if (error.message && error.message.includes('Missing Supabase')) {
+      return NextResponse.json(
+        { 
+          error: error.message,
+          setupRequired: true
+        },
+        { status: 500 }
+      )
+    }
+    
     return NextResponse.json(
-      { error: 'Internal server error' },
+      { error: error.message || 'Internal server error' },
       { status: 500 }
     )
   }

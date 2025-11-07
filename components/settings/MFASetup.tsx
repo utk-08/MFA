@@ -16,7 +16,6 @@ interface MFASetupProps {
 
 export function MFASetup({ userEmail, mfaEnabled, mfaMethod }: MFASetupProps) {
   const [selectedMethod, setSelectedMethod] = useState<string>('')
-  const [phoneNumber, setPhoneNumber] = useState('')
   const [totpSecret, setTotpSecret] = useState('')
   const [totpURI, setTotpURI] = useState('')
   const [verificationCode, setVerificationCode] = useState('')
@@ -72,11 +71,6 @@ export function MFASetup({ userEmail, mfaEnabled, mfaMethod }: MFASetupProps) {
   }
 
   const handleSetup = async () => {
-    if ((selectedMethod === 'sms' || selectedMethod.includes('sms')) && !phoneNumber) {
-      setError('Phone number is required for SMS MFA')
-      return
-    }
-
     setIsLoading(true)
     setError('')
     setSuccess('')
@@ -95,7 +89,6 @@ export function MFASetup({ userEmail, mfaEnabled, mfaMethod }: MFASetupProps) {
         },
         body: JSON.stringify({
           method: selectedMethod,
-          phoneNumber: phoneNumber || undefined,
           masterPassword,
         }),
       })
@@ -206,7 +199,7 @@ export function MFASetup({ userEmail, mfaEnabled, mfaMethod }: MFASetupProps) {
         {step === 'select' && (
           <div className="space-y-2">
             <Label>Select MFA Method</Label>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
               <Button
                 variant="outline"
                 onClick={() => handleMethodSelection('totp')}
@@ -227,17 +220,6 @@ export function MFASetup({ userEmail, mfaEnabled, mfaMethod }: MFASetupProps) {
                 <span className="font-semibold">Email</span>
                 <span className="text-xs text-muted-foreground">
                   Receive codes via email
-                </span>
-              </Button>
-              <Button
-                variant="outline"
-                onClick={() => handleMethodSelection('sms')}
-                disabled={isLoading}
-                className="h-auto py-4 flex flex-col items-start"
-              >
-                <span className="font-semibold">SMS</span>
-                <span className="text-xs text-muted-foreground">
-                  Receive codes via SMS
                 </span>
               </Button>
               <Button
@@ -274,19 +256,6 @@ export function MFASetup({ userEmail, mfaEnabled, mfaMethod }: MFASetupProps) {
               </div>
             )}
 
-            {(selectedMethod === 'sms' || selectedMethod.includes('sms')) && (
-              <div className="space-y-2">
-                <Label htmlFor="phoneNumber">Phone Number</Label>
-                <Input
-                  id="phoneNumber"
-                  type="tel"
-                  placeholder="+1234567890"
-                  value={phoneNumber}
-                  onChange={(e) => setPhoneNumber(e.target.value)}
-                />
-              </div>
-            )}
-
             <div className="flex gap-2">
               <Button variant="outline" onClick={() => setStep('select')}>
                 Back
@@ -312,7 +281,7 @@ export function MFASetup({ userEmail, mfaEnabled, mfaMethod }: MFASetupProps) {
                 className="text-center text-2xl tracking-widest"
               />
               <p className="text-xs text-muted-foreground">
-                Enter the code from your {selectedMethod.includes('totp') ? 'authenticator app' : selectedMethod === 'email' ? 'email' : 'SMS'}
+                Enter the code from your {selectedMethod.includes('totp') && selectedMethod.includes('email') ? 'authenticator app or email' : selectedMethod.includes('totp') ? 'authenticator app' : 'email'}
               </p>
             </div>
 
