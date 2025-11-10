@@ -14,14 +14,12 @@ import { Eye, EyeOff, Lock, Mail } from 'lucide-react'
 const loginSchema = z.object({
   email: z.string().email('Invalid email address'),
   password: z.string().min(1, 'Password is required'),
-  masterPassword: z.string().min(1, 'Master password is required'),
 })
 
 type LoginFormData = z.infer<typeof loginSchema>
 
 export function LoginForm() {
   const [showPassword, setShowPassword] = useState(false)
-  const [showMasterPassword, setShowMasterPassword] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState('')
   const router = useRouter()
@@ -47,7 +45,6 @@ export function LoginForm() {
         body: JSON.stringify({
           email: data.email,
           password: data.password,
-          masterPassword: data.masterPassword,
         }),
       })
 
@@ -66,7 +63,6 @@ export function LoginForm() {
         sessionStorage.setItem('mfaMethod', result.mfaMethod)
         sessionStorage.setItem('email', data.email)
         sessionStorage.setItem('password', data.password)
-        sessionStorage.setItem('masterPassword', data.masterPassword)
         if (result.sessionToken) {
           sessionStorage.setItem('sessionToken', result.sessionToken)
         }
@@ -78,7 +74,6 @@ export function LoginForm() {
       if (result.session) {
         sessionStorage.setItem('session', JSON.stringify(result.session))
         sessionStorage.setItem('encryptionKeySalt', result.encryptionKeySalt)
-        sessionStorage.setItem('masterPassword', data.masterPassword)
         sessionStorage.setItem('user', JSON.stringify(result.user))
       }
 
@@ -137,30 +132,6 @@ export function LoginForm() {
             </div>
             {errors.password && (
               <p className="text-sm text-destructive">{errors.password.message}</p>
-            )}
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="masterPassword">Master Password</Label>
-            <div className="relative">
-              <Lock className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
-              <Input
-                id="masterPassword"
-                type={showMasterPassword ? 'text' : 'password'}
-                placeholder="••••••••"
-                className="pl-10 pr-10"
-                {...register('masterPassword')}
-              />
-              <button
-                type="button"
-                onClick={() => setShowMasterPassword(!showMasterPassword)}
-                className="absolute right-3 top-3 text-muted-foreground hover:text-foreground"
-              >
-                {showMasterPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-              </button>
-            </div>
-            {errors.masterPassword && (
-              <p className="text-sm text-destructive">{errors.masterPassword.message}</p>
             )}
           </div>
 

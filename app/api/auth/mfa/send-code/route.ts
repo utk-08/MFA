@@ -5,7 +5,7 @@ import { sendMFAEmail } from '@/lib/email'
 
 export async function POST(request: NextRequest) {
   try {
-    const { mfaToken, masterPassword } = await request.json()
+    const { mfaToken } = await request.json()
 
     if (!mfaToken) {
       return NextResponse.json(

@@ -15,9 +15,9 @@ function getEnvVars() {
   return { supabaseUrl, supabaseAnonKey, serviceRoleKey }
 }
 
-export function createClient() {
+export async function createClient() {
   const { supabaseUrl, supabaseAnonKey } = getEnvVars()
-  const cookieStore = cookies()
+  const cookieStore = await cookies()
 
   return createServerClient(supabaseUrl, supabaseAnonKey, {
     cookies: {

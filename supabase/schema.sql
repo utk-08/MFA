@@ -5,11 +5,9 @@ CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 CREATE TABLE IF NOT EXISTS public.users (
     id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
     email TEXT NOT NULL UNIQUE,
-    master_password_hash TEXT NOT NULL,
     encryption_key_salt TEXT NOT NULL,
     mfa_enabled BOOLEAN DEFAULT FALSE,
-    mfa_method TEXT CHECK (mfa_method IN ('totp', 'email', 'totp+email')),
-    totp_secret TEXT,
+    mfa_method TEXT CHECK (mfa_method = 'email' OR mfa_method IS NULL),
     created_at TIMESTAMP WITH TIME ZONE DEFAULT TIMEZONE('utc'::text, NOW()) NOT NULL,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT TIMEZONE('utc'::text, NOW()) NOT NULL
 );
@@ -107,4 +105,35 @@ CREATE TRIGGER update_users_updated_at BEFORE UPDATE ON public.users
 -- Trigger for passwords table
 CREATE TRIGGER update_passwords_updated_at BEFORE UPDATE ON public.passwords
     FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+
+-- Create password_access_codes table for MFA password access
+CREATE TABLE IF NOT EXISTS public.password_access_codes (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    user_id UUID NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+    code TEXT NOT NULL,
+    code_hash TEXT NOT NULL,
+    expires_at TIMESTAMP WITH TIME ZONE NOT NULL,
+    used BOOLEAN DEFAULT FALSE,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT TIMEZONE('utc'::text, NOW()) NOT NULL
+);
+
+-- Create indexes for password_access_codes
+CREATE INDEX IF NOT EXISTS idx_password_access_codes_user_id ON public.password_access_codes(user_id);
+CREATE INDEX IF NOT EXISTS idx_password_access_codes_code_hash ON public.password_access_codes(code_hash);
+
+-- Enable Row Level Security for password_access_codes
+ALTER TABLE public.password_access_codes ENABLE ROW LEVEL SECURITY;
+
+-- RLS Policies for password_access_codes table
+CREATE POLICY "Users can view their own password access codes"
+    ON public.password_access_codes FOR SELECT
+    USING (auth.uid() = user_id);
+
+CREATE POLICY "Users can insert their own password access codes"
+    ON public.password_access_codes FOR INSERT
+    WITH CHECK (auth.uid() = user_id);
+
+CREATE POLICY "Users can update their own password access codes"
+    ON public.password_access_codes FOR UPDATE
+    USING (auth.uid() = user_id);
 

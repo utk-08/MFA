@@ -1,14 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase/server'
-import { hashPassword, generateSalt, encryptWithPassword } from '@/lib/encryption'
+import { generateSalt } from '@/lib/encryption'
 
 export async function POST(request: NextRequest) {
   try {
-    const { email, password, masterPassword } = await request.json()
+    const { email, password } = await request.json()
 
-    if (!email || !password || !masterPassword) {
+    if (!email || !password) {
       return NextResponse.json(
-        { error: 'Email, password, and master password are required' },
+        { error: 'Email and password are required' },
         { status: 400 }
       )
     }
@@ -17,13 +17,6 @@ export async function POST(request: NextRequest) {
     if (password.length < 8) {
       return NextResponse.json(
         { error: 'Password must be at least 8 characters long' },
-        { status: 400 }
-      )
-    }
-
-    if (masterPassword.length < 8) {
-      return NextResponse.json(
-        { error: 'Master password must be at least 8 characters long' },
         { status: 400 }
       )
     }
@@ -68,17 +61,13 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // Hash master password
-    const masterPasswordHash = await hashPassword(masterPassword)
-
-    // Generate salt for encryption key (store as-is, it's already random)
+    // Generate salt for encryption key (for session-based encryption)
     const encryptionKeySalt = await generateSalt()
 
     // Create user record in public.users table
     const { error: userError } = await supabase.from('users').insert({
       id: authData.user.id,
       email,
-      master_password_hash: masterPasswordHash,
       encryption_key_salt: encryptionKeySalt,
       mfa_enabled: false,
     })
@@ -119,4 +108,3 @@ export async function POST(request: NextRequest) {
     )
   }
 }
-

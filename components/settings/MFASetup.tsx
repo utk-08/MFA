@@ -1,12 +1,11 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { QRCodeSVG } from 'qrcode.react'
-import { Shield, Check, X } from 'lucide-react'
+import { Shield, Check, X, Mail } from 'lucide-react'
 
 interface MFASetupProps {
   userEmail: string
@@ -15,60 +14,11 @@ interface MFASetupProps {
 }
 
 export function MFASetup({ userEmail, mfaEnabled, mfaMethod }: MFASetupProps) {
-  const [selectedMethod, setSelectedMethod] = useState<string>('')
-  const [totpSecret, setTotpSecret] = useState('')
-  const [totpURI, setTotpURI] = useState('')
   const [verificationCode, setVerificationCode] = useState('')
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
-  const [step, setStep] = useState<'select' | 'setup' | 'verify'>('select')
-
-  const handleMethodSelection = async (method: string) => {
-    setSelectedMethod(method)
-    setError('')
-    setSuccess('')
-
-    if (method === 'totp' || method.includes('totp')) {
-      setIsLoading(true)
-      try {
-        const masterPassword = sessionStorage.getItem('masterPassword')
-        if (!masterPassword) {
-          setError('Session expired. Please log in again.')
-          return
-        }
-
-        const response = await fetch('/api/auth/mfa/setup', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            method,
-            masterPassword,
-          }),
-        })
-
-        const result = await response.json()
-
-        if (!response.ok) {
-          setError(result.error || 'Failed to setup MFA')
-          setIsLoading(false)
-          return
-        }
-
-        setTotpSecret(result.totpSecret)
-        setTotpURI(result.totpURI)
-        setStep('setup')
-      } catch (err) {
-        setError('An error occurred. Please try again.')
-      } finally {
-        setIsLoading(false)
-      }
-    } else {
-      setStep('setup')
-    }
-  }
+  const [step, setStep] = useState<'setup' | 'verify'>('setup')
 
   const handleSetup = async () => {
     setIsLoading(true)
@@ -76,21 +26,11 @@ export function MFASetup({ userEmail, mfaEnabled, mfaMethod }: MFASetupProps) {
     setSuccess('')
 
     try {
-      const masterPassword = sessionStorage.getItem('masterPassword')
-      if (!masterPassword) {
-        setError('Session expired. Please log in again.')
-        return
-      }
-
       const response = await fetch('/api/auth/mfa/setup', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({
-          method: selectedMethod,
-          masterPassword,
-        }),
       })
 
       const result = await response.json()
@@ -101,13 +41,13 @@ export function MFASetup({ userEmail, mfaEnabled, mfaMethod }: MFASetupProps) {
         return
       }
 
-      if (result.totpSecret) {
-        setTotpSecret(result.totpSecret)
-        setTotpURI(result.totpURI)
-      }
-
       setStep('verify')
-      setSuccess('MFA setup initiated. Please verify with a code.')
+      setSuccess('Verification code sent to your email. Please check and enter the code below.')
+      
+      // In development, show the code
+      if (result.code) {
+        console.log(`[DEV] MFA Setup Code: ${result.code}`)
+      }
     } catch (err) {
       setError('An error occurred. Please try again.')
     } finally {
@@ -126,12 +66,6 @@ export function MFASetup({ userEmail, mfaEnabled, mfaMethod }: MFASetupProps) {
     setSuccess('')
 
     try {
-      const masterPassword = sessionStorage.getItem('masterPassword')
-      if (!masterPassword) {
-        setError('Session expired. Please log in again.')
-        return
-      }
-
       const response = await fetch('/api/auth/mfa/verify', {
         method: 'PUT',
         headers: {
@@ -139,7 +73,6 @@ export function MFASetup({ userEmail, mfaEnabled, mfaMethod }: MFASetupProps) {
         },
         body: JSON.stringify({
           code: verificationCode,
-          masterPassword,
         }),
       })
 
@@ -171,13 +104,13 @@ export function MFASetup({ userEmail, mfaEnabled, mfaMethod }: MFASetupProps) {
             Multi-Factor Authentication
           </CardTitle>
           <CardDescription>
-            MFA is currently enabled with {mfaMethod || 'unknown method'}
+            MFA is currently enabled with email verification
           </CardDescription>
         </CardHeader>
         <CardContent>
           <div className="flex items-center gap-2 text-green-600">
             <Check className="h-5 w-5" />
-            <span>Your account is protected with MFA</span>
+            <span>Your account is protected with email MFA</span>
           </div>
         </CardContent>
       </Card>
@@ -192,78 +125,25 @@ export function MFASetup({ userEmail, mfaEnabled, mfaMethod }: MFASetupProps) {
           Enable Multi-Factor Authentication
         </CardTitle>
         <CardDescription>
-          Add an extra layer of security to your account
+          Add an extra layer of security to your account with email verification
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        {step === 'select' && (
-          <div className="space-y-2">
-            <Label>Select MFA Method</Label>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
-              <Button
-                variant="outline"
-                onClick={() => handleMethodSelection('totp')}
-                disabled={isLoading}
-                className="h-auto py-4 flex flex-col items-start"
-              >
-                <span className="font-semibold">Authenticator App</span>
-                <span className="text-xs text-muted-foreground">
-                  Use apps like Google Authenticator
-                </span>
-              </Button>
-              <Button
-                variant="outline"
-                onClick={() => handleMethodSelection('email')}
-                disabled={isLoading}
-                className="h-auto py-4 flex flex-col items-start"
-              >
-                <span className="font-semibold">Email</span>
-                <span className="text-xs text-muted-foreground">
-                  Receive codes via email
-                </span>
-              </Button>
-              <Button
-                variant="outline"
-                onClick={() => handleMethodSelection('totp+email')}
-                disabled={isLoading}
-                className="h-auto py-4 flex flex-col items-start"
-              >
-                <span className="font-semibold">TOTP + Email</span>
-                <span className="text-xs text-muted-foreground">
-                  Use both methods
-                </span>
-              </Button>
-            </div>
-          </div>
-        )}
-
         {step === 'setup' && (
           <div className="space-y-4">
-            {(selectedMethod === 'totp' || selectedMethod.includes('totp')) && totpURI && (
-              <div className="space-y-2">
-                <Label>Scan QR Code</Label>
-                <div className="flex flex-col items-center gap-4 p-4 bg-muted rounded-lg">
-                  <QRCodeSVG value={totpURI} size={200} />
-                  <div className="text-center space-y-1">
-                    <p className="text-sm font-medium">
-                      Scan this QR code with your authenticator app
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      Or enter this secret manually: {totpSecret}
-                    </p>
-                  </div>
-                </div>
+            <div className="p-4 bg-muted rounded-lg">
+              <div className="flex items-center gap-3 mb-2">
+                <Mail className="h-5 w-5 text-primary" />
+                <span className="font-semibold">Email Verification</span>
               </div>
-            )}
-
-            <div className="flex gap-2">
-              <Button variant="outline" onClick={() => setStep('select')}>
-                Back
-              </Button>
-              <Button onClick={handleSetup} disabled={isLoading}>
-                {isLoading ? 'Setting up...' : 'Continue'}
-              </Button>
+              <p className="text-sm text-muted-foreground">
+                You will receive a 6-digit verification code via email each time you need to access your passwords.
+              </p>
             </div>
+
+            <Button onClick={handleSetup} disabled={isLoading} className="w-full">
+              {isLoading ? 'Setting up...' : 'Enable Email MFA'}
+            </Button>
           </div>
         )}
 
@@ -281,7 +161,7 @@ export function MFASetup({ userEmail, mfaEnabled, mfaMethod }: MFASetupProps) {
                 className="text-center text-2xl tracking-widest"
               />
               <p className="text-xs text-muted-foreground">
-                Enter the code from your {selectedMethod.includes('totp') && selectedMethod.includes('email') ? 'authenticator app or email' : selectedMethod.includes('totp') ? 'authenticator app' : 'email'}
+                Enter the 6-digit code sent to {userEmail}
               </p>
             </div>
 
@@ -289,7 +169,7 @@ export function MFASetup({ userEmail, mfaEnabled, mfaMethod }: MFASetupProps) {
               <Button variant="outline" onClick={() => setStep('setup')}>
                 Back
               </Button>
-              <Button onClick={handleVerify} disabled={isLoading || verificationCode.length < 6}>
+              <Button onClick={handleVerify} disabled={isLoading || verificationCode.length < 6} className="flex-1">
                 {isLoading ? 'Verifying...' : 'Verify & Enable'}
               </Button>
             </div>
@@ -313,4 +193,3 @@ export function MFASetup({ userEmail, mfaEnabled, mfaMethod }: MFASetupProps) {
     </Card>
   )
 }
-

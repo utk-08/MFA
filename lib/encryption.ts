@@ -1,6 +1,7 @@
 /**
  * Encryption utilities for password manager
  * Uses Web Crypto API for client-side encryption
+ * Session-based encryption (no master password)
  */
 
 // Generate a random salt
@@ -11,21 +12,24 @@ export async function generateSalt(): Promise<string> {
     .join('')
 }
 
-// Derive encryption key from master password using PBKDF2
-export async function deriveKey(
-  masterPassword: string,
+// Derive encryption key from session (user_id + session_token + salt)
+export async function deriveKeyFromSession(
+  userId: string,
+  sessionToken: string,
   salt: string
 ): Promise<CryptoKey> {
   const saltBuffer = Uint8Array.from(
     salt.match(/.{1,2}/g)!.map((byte) => parseInt(byte, 16))
   )
 
-  const passwordBuffer = new TextEncoder().encode(masterPassword)
+  // Combine user_id, session_token, and salt
+  const combined = `${userId}:${sessionToken}:${salt}`
+  const combinedBuffer = new TextEncoder().encode(combined)
 
-  // Import password as key
-  const passwordKey = await crypto.subtle.importKey(
+  // Import combined data as key material
+  const materialKey = await crypto.subtle.importKey(
     'raw',
-    passwordBuffer,
+    combinedBuffer,
     'PBKDF2',
     false,
     ['deriveBits', 'deriveKey']
@@ -39,7 +43,7 @@ export async function deriveKey(
       iterations: 100000,
       hash: 'SHA-256',
     },
-    passwordKey,
+    materialKey,
     { name: 'AES-GCM', length: 256 },
     false,
     ['encrypt', 'decrypt']
@@ -101,42 +105,24 @@ export async function decrypt(
   return new TextDecoder().decode(decrypted)
 }
 
-// Hash password using SHA-256 (for master password storage)
-export async function hashPassword(password: string): Promise<string> {
-  const encoder = new TextEncoder()
-  const data = encoder.encode(password)
-  const hashBuffer = await crypto.subtle.digest('SHA-256', data)
-  const hashArray = Array.from(new Uint8Array(hashBuffer))
-  const hashHex = hashArray.map((b) => b.toString(16).padStart(2, '0')).join('')
-  return hashHex
-}
-
-// Verify password against hash
-export async function verifyPassword(
-  password: string,
-  hash: string
-): Promise<boolean> {
-  const passwordHash = await hashPassword(password)
-  return passwordHash === hash
-}
-
-// Encrypt data with master password (convenience function)
-export async function encryptWithPassword(
+// Encrypt data with session (convenience function)
+export async function encryptWithSession(
   data: string,
-  masterPassword: string,
+  userId: string,
+  sessionToken: string,
   salt: string
 ): Promise<string> {
-  const key = await deriveKey(masterPassword, salt)
+  const key = await deriveKeyFromSession(userId, sessionToken, salt)
   return encrypt(data, key)
 }
 
-// Decrypt data with master password (convenience function)
-export async function decryptWithPassword(
+// Decrypt data with session (convenience function)
+export async function decryptWithSession(
   encryptedData: string,
-  masterPassword: string,
+  userId: string,
+  sessionToken: string,
   salt: string
 ): Promise<string> {
-  const key = await deriveKey(masterPassword, salt)
+  const key = await deriveKeyFromSession(userId, sessionToken, salt)
   return decrypt(encryptedData, key)
 }
-

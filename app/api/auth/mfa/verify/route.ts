@@ -1,11 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient, createServiceClient } from '@/lib/supabase/server'
-import { verifyTOTPToken, verifyMFACode, isCodeExpired, generateSessionToken } from '@/lib/mfa'
-import { decryptWithPassword } from '@/lib/encryption'
+import { verifyMFACode, isCodeExpired } from '@/lib/mfa'
 
 export async function POST(request: NextRequest) {
   try {
-    const { code, mfaToken, masterPassword } = await request.json()
+    const { code, mfaToken } = await request.json()
 
     if (!code || !mfaToken) {
       return NextResponse.json(
@@ -74,48 +73,10 @@ export async function POST(request: NextRequest) {
     // Get encryption key salt
     const encryptionKeySalt = user.encryption_key_salt
 
+    // Verify email code
     let isValid = false
-    const method = mfaSession.method || user.mfa_method
-
-    // Verify based on method
-    if (method === 'totp' || method.includes('totp')) {
-      // Decrypt TOTP secret
-      const totpSecret = await decryptWithPassword(
-        user.totp_secret!,
-        masterPassword,
-        encryptionKeySalt
-      )
-      isValid = verifyTOTPToken(code, totpSecret)
-    } else if (method === 'email') {
-      // Verify code from session
-      if (mfaSession.code) {
-        isValid = await verifyMFACode(code, mfaSession.code)
-      }
-    } else if (method === 'totp+email') {
-      // For combined method, try both
-      let totpValid = false
-      let emailValid = false
-      
-      // Try TOTP first
-      if (user.totp_secret) {
-        try {
-          const totpSecret = await decryptWithPassword(
-            user.totp_secret,
-            masterPassword,
-            encryptionKeySalt
-          )
-          totpValid = verifyTOTPToken(code, totpSecret)
-        } catch (error) {
-          // TOTP verification failed, try email
-        }
-      }
-      
-      // Try email code
-      if (mfaSession.code) {
-        emailValid = await verifyMFACode(code, mfaSession.code)
-      }
-      
-      isValid = totpValid || emailValid
+    if (mfaSession.method === 'email' && mfaSession.code) {
+      isValid = await verifyMFACode(code, mfaSession.code)
     }
 
     if (!isValid) {
@@ -139,11 +100,6 @@ export async function POST(request: NextRequest) {
         .eq('id', user.id)
     }
 
-    // For login flow, we need to get the session from Supabase auth
-    // Since we already authenticated, we'll use the service client to get user session
-    // In a real app, you'd store the session token from the initial login attempt
-    // For now, we'll return the encryption salt and let the client handle the redirect
-
     return NextResponse.json({
       success: true,
       verified: true,
@@ -166,11 +122,11 @@ export async function POST(request: NextRequest) {
 // Verify during setup (enables MFA after verification)
 export async function PUT(request: NextRequest) {
   try {
-    const { code, masterPassword } = await request.json()
+    const { code } = await request.json()
 
-    if (!code || !masterPassword) {
+    if (!code) {
       return NextResponse.json(
-        { error: 'Code and master password are required' },
+        { error: 'Code is required' },
         { status: 400 }
       )
     }
@@ -199,33 +155,26 @@ export async function PUT(request: NextRequest) {
       )
     }
 
-    // Get encryption key salt
-    const encryptionKeySalt = userData.encryption_key_salt
+    // For email MFA setup, we need to get the code from mfa_sessions
+    // This should be called after sending the code
+    const { data: mfaSession } = await supabase
+      .from('mfa_sessions')
+      .select('*')
+      .eq('user_id', user.id)
+      .eq('verified', false)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .single()
 
-    let isValid = false
-    const method = userData.mfa_method
-
-    // Verify based on method
-    if (method === 'totp' || method?.includes('totp')) {
-      if (!userData.totp_secret) {
-        return NextResponse.json(
-          { error: 'TOTP secret not found' },
-          { status: 400 }
-        )
-      }
-      // Decrypt TOTP secret
-      const totpSecret = await decryptWithPassword(
-        userData.totp_secret,
-        masterPassword,
-        encryptionKeySalt
-      )
-      isValid = verifyTOTPToken(code, totpSecret)
-    } else {
+    if (!mfaSession || !mfaSession.code) {
       return NextResponse.json(
-        { error: 'Invalid MFA method for setup verification' },
+        { error: 'No pending MFA verification found' },
         { status: 400 }
       )
     }
+
+    // Verify code
+    const isValid = await verifyMFACode(code, mfaSession.code)
 
     if (!isValid) {
       return NextResponse.json(
@@ -237,7 +186,7 @@ export async function PUT(request: NextRequest) {
     // Enable MFA
     const { error: updateError } = await supabase
       .from('users')
-      .update({ mfa_enabled: true })
+      .update({ mfa_enabled: true, mfa_method: 'email' })
       .eq('id', user.id)
 
     if (updateError) {
@@ -246,6 +195,12 @@ export async function PUT(request: NextRequest) {
         { status: 500 }
       )
     }
+
+    // Mark session as verified
+    await supabase
+      .from('mfa_sessions')
+      .update({ verified: true })
+      .eq('id', mfaSession.id)
 
     return NextResponse.json({
       success: true,
@@ -259,4 +214,3 @@ export async function PUT(request: NextRequest) {
     )
   }
 }
-

@@ -15,28 +15,26 @@ export function MFAVerification() {
   const [error, setError] = useState('')
   const [mfaMethod, setMfaMethod] = useState<string>('')
   const [mfaToken, setMfaToken] = useState<string>('')
-  const [masterPassword, setMasterPassword] = useState<string>('')
   const router = useRouter()
 
   useEffect(() => {
     // Get MFA data from sessionStorage
     const token = sessionStorage.getItem('mfaToken')
     const method = sessionStorage.getItem('mfaMethod')
-    const password = sessionStorage.getItem('masterPassword')
 
-    if (!token || !method || !password) {
+    if (!token || !method) {
       router.push('/login')
       return
     }
 
     setMfaToken(token)
     setMfaMethod(method)
-    setMasterPassword(password)
 
     // Auto-send code for email
-    if (method === 'email' || method.includes('email')) {
+    if (method === 'email') {
       sendCode()
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [router])
 
   const sendCode = async () => {
@@ -51,7 +49,6 @@ export function MFAVerification() {
         },
         body: JSON.stringify({
           mfaToken,
-          masterPassword,
         }),
       })
 
@@ -92,7 +89,6 @@ export function MFAVerification() {
         body: JSON.stringify({
           code,
           mfaToken,
-          masterPassword,
         }),
       })
 
@@ -118,7 +114,6 @@ export function MFAVerification() {
           body: JSON.stringify({
             email,
             password,
-            masterPassword,
             mfaToken: mfaToken, // Include verified MFA token
           }),
         })
@@ -129,7 +124,6 @@ export function MFAVerification() {
           // Store session data
           sessionStorage.setItem('session', JSON.stringify(loginResult.session))
           sessionStorage.setItem('encryptionKeySalt', loginResult.encryptionKeySalt)
-          sessionStorage.setItem('masterPassword', masterPassword)
           sessionStorage.setItem('user', JSON.stringify(loginResult.user))
           sessionStorage.removeItem('mfaToken')
           sessionStorage.removeItem('mfaMethod')
@@ -153,13 +147,6 @@ export function MFAVerification() {
     }
   }
 
-  const getMethodLabel = () => {
-    if (mfaMethod === 'totp') return 'Authenticator App'
-    if (mfaMethod === 'email') return 'Email'
-    if (mfaMethod === 'totp+email') return 'Authenticator App or Email'
-    return 'MFA'
-  }
-
   return (
     <Card className="w-full max-w-md">
       <CardHeader>
@@ -168,7 +155,7 @@ export function MFAVerification() {
           Multi-Factor Authentication
         </CardTitle>
         <CardDescription>
-          Enter the code from your {getMethodLabel()}
+          Enter the code from your email
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -199,17 +186,15 @@ export function MFAVerification() {
           {isLoading ? 'Verifying...' : 'Verify'}
         </Button>
 
-        {(mfaMethod === 'email' || mfaMethod.includes('email')) && (
-          <div className="text-center">
-            <button
-              onClick={sendCode}
-              disabled={isSendingCode}
-              className="text-sm text-primary hover:underline"
-            >
-              {isSendingCode ? 'Sending...' : "Didn't receive a code? Resend"}
-            </button>
-          </div>
-        )}
+        <div className="text-center">
+          <button
+            onClick={sendCode}
+            disabled={isSendingCode}
+            className="text-sm text-primary hover:underline"
+          >
+            {isSendingCode ? 'Sending...' : "Didn't receive a code? Resend"}
+          </button>
+        </div>
 
         <div className="text-center text-sm text-muted-foreground">
           <button
@@ -226,4 +211,3 @@ export function MFAVerification() {
     </Card>
   )
 }
-

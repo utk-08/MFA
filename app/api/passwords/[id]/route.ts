@@ -1,31 +1,89 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
-import { encryptWithPassword, decryptWithPassword } from '@/lib/encryption'
+import { encryptWithSession, decryptWithSession } from '@/lib/encryption'
+import { verifyMFACode, isCodeExpired } from '@/lib/mfa'
+
+// Helper function to verify MFA code for password access
+async function verifyPasswordAccessCode(
+  supabase: any,
+  userId: string,
+  mfaCode: string
+): Promise<boolean> {
+  if (!mfaCode) {
+    return false
+  }
+
+  // Find the code in database
+  const { data: accessCodes, error: fetchError } = await supabase
+    .from('password_access_codes')
+    .select('*')
+    .eq('user_id', userId)
+    .eq('used', false)
+    .order('created_at', { ascending: false })
+    .limit(10)
+
+  if (fetchError || !accessCodes) {
+    return false
+  }
+
+  // Find matching code
+  for (const accessCode of accessCodes) {
+    // Check if expired
+    if (isCodeExpired(accessCode.expires_at)) {
+      continue
+    }
+
+    // Verify code hash
+    const isValid = await verifyMFACode(mfaCode, accessCode.code_hash)
+    if (isValid) {
+      // Mark code as used
+      await supabase
+        .from('password_access_codes')
+        .update({ used: true })
+        .eq('id', accessCode.id)
+      return true
+    }
+  }
+
+  return false
+}
 
 // GET - Fetch a single password
 export async function GET(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { id } = params
+    const { id } = await params
     const supabase = await createClient()
     const { data: { user } } = await supabase.auth.getUser()
+    const { data: { session } } = await supabase.auth.getSession()
 
-    if (!user) {
+    if (!user || !session) {
       return NextResponse.json(
         { error: 'Unauthorized' },
         { status: 401 }
       )
     }
 
+    // For GET requests, MFA code should be in query params
+    // Better to use POST for password operations
     const { searchParams } = new URL(request.url)
-    const masterPassword = searchParams.get('masterPassword')
+    const mfaCode = searchParams.get('mfaCode')
 
-    if (!masterPassword) {
+    if (!mfaCode) {
       return NextResponse.json(
-        { error: 'Master password required' },
+        { error: 'MFA code required for password access' },
         { status: 400 }
+      )
+    }
+
+    // Verify MFA code
+    const isValidCode = await verifyPasswordAccessCode(supabase, user.id, mfaCode)
+    if (!isValidCode) {
+      return NextResponse.json(
+        { error: 'Invalid or expired MFA code' },
+        { status: 401 }
       )
     }
 
@@ -43,12 +101,8 @@ export async function GET(
       )
     }
 
-    // Decrypt encryption key salt
-    const encryptionKeySalt = await decryptWithPassword(
-      userData.encryption_key_salt,
-      masterPassword,
-      userData.encryption_key_salt
-    )
+    const encryptionKeySalt = userData.encryption_key_salt
+    const sessionToken = session.access_token
 
     // Get password
     const { data: password, error: passwordError } = await supabase
@@ -65,19 +119,21 @@ export async function GET(
       )
     }
 
-    // Decrypt password data
-    const decryptedUsername = await decryptWithPassword(
+    // Decrypt password data using session-based encryption
+    const decryptedUsername = await decryptWithSession(
       password.username,
-      masterPassword,
+      user.id,
+      sessionToken,
       encryptionKeySalt
     )
-    const decryptedPassword = await decryptWithPassword(
+    const decryptedPassword = await decryptWithSession(
       password.password,
-      masterPassword,
+      user.id,
+      sessionToken,
       encryptionKeySalt
     )
     const decryptedNotes = password.notes
-      ? await decryptWithPassword(password.notes, masterPassword, encryptionKeySalt)
+      ? await decryptWithSession(password.notes, user.id, sessionToken, encryptionKeySalt)
       : null
 
     return NextResponse.json({
@@ -103,26 +159,36 @@ export async function GET(
 // PUT - Update a password
 export async function PUT(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { id } = params
-    const { title, username, password, websiteUrl, notes, category, masterPassword } =
+    const { id } = await params
+    const { title, username, password, websiteUrl, notes, category, mfaCode } =
       await request.json()
 
-    if (!masterPassword) {
+    if (!mfaCode) {
       return NextResponse.json(
-        { error: 'Master password required' },
+        { error: 'MFA code required for password access' },
         { status: 400 }
       )
     }
 
     const supabase = await createClient()
     const { data: { user } } = await supabase.auth.getUser()
+    const { data: { session } } = await supabase.auth.getSession()
 
-    if (!user) {
+    if (!user || !session) {
       return NextResponse.json(
         { error: 'Unauthorized' },
+        { status: 401 }
+      )
+    }
+
+    // Verify MFA code
+    const isValidCode = await verifyPasswordAccessCode(supabase, user.id, mfaCode)
+    if (!isValidCode) {
+      return NextResponse.json(
+        { error: 'Invalid or expired MFA code' },
         { status: 401 }
       )
     }
@@ -141,12 +207,8 @@ export async function PUT(
       )
     }
 
-    // Decrypt encryption key salt
-    const encryptionKeySalt = await decryptWithPassword(
-      userData.encryption_key_salt,
-      masterPassword,
-      userData.encryption_key_salt
-    )
+    const encryptionKeySalt = userData.encryption_key_salt
+    const sessionToken = session.access_token
 
     // Check if password exists and belongs to user
     const { data: existingPassword, error: checkError } = await supabase
@@ -170,24 +232,26 @@ export async function PUT(
     if (websiteUrl !== undefined) updateData.website_url = websiteUrl || null
     if (category !== undefined) updateData.category = category || null
 
-    // Encrypt sensitive data if provided
+    // Encrypt sensitive data if provided using session-based encryption
     if (username !== undefined) {
-      updateData.username = await encryptWithPassword(
+      updateData.username = await encryptWithSession(
         username,
-        masterPassword,
+        user.id,
+        sessionToken,
         encryptionKeySalt
       )
     }
     if (password !== undefined) {
-      updateData.password = await encryptWithPassword(
+      updateData.password = await encryptWithSession(
         password,
-        masterPassword,
+        user.id,
+        sessionToken,
         encryptionKeySalt
       )
     }
     if (notes !== undefined) {
       updateData.notes = notes
-        ? await encryptWithPassword(notes, masterPassword, encryptionKeySalt)
+        ? await encryptWithSession(notes, user.id, sessionToken, encryptionKeySalt)
         : null
     }
 
@@ -232,16 +296,35 @@ export async function PUT(
 // DELETE - Delete a password
 export async function DELETE(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { id } = params
+    const { id } = await params
+    const body = await request.json().catch(() => ({}))
+    const mfaCode = body.mfaCode
+
+    if (!mfaCode) {
+      return NextResponse.json(
+        { error: 'MFA code required for password access' },
+        { status: 400 }
+      )
+    }
+
     const supabase = await createClient()
     const { data: { user } } = await supabase.auth.getUser()
 
     if (!user) {
       return NextResponse.json(
         { error: 'Unauthorized' },
+        { status: 401 }
+      )
+    }
+
+    // Verify MFA code
+    const isValidCode = await verifyPasswordAccessCode(supabase, user.id, mfaCode)
+    if (!isValidCode) {
+      return NextResponse.json(
+        { error: 'Invalid or expired MFA code' },
         { status: 401 }
       )
     }
@@ -287,4 +370,3 @@ export async function DELETE(
     )
   }
 }
-

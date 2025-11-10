@@ -14,19 +14,12 @@ import { Eye, EyeOff, Lock, Mail } from 'lucide-react'
 const signupSchema = z.object({
   email: z.string().email('Invalid email address'),
   password: z.string().min(8, 'Password must be at least 8 characters'),
-  masterPassword: z.string().min(8, 'Master password must be at least 8 characters'),
-  confirmMasterPassword: z.string(),
-}).refine((data) => data.masterPassword === data.confirmMasterPassword, {
-  message: "Master passwords don't match",
-  path: ['confirmMasterPassword'],
 })
 
 type SignupFormData = z.infer<typeof signupSchema>
 
 export function SignupForm() {
   const [showPassword, setShowPassword] = useState(false)
-  const [showMasterPassword, setShowMasterPassword] = useState(false)
-  const [showConfirmMasterPassword, setShowConfirmMasterPassword] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState('')
   const router = useRouter()
@@ -52,7 +45,6 @@ export function SignupForm() {
         body: JSON.stringify({
           email: data.email,
           password: data.password,
-          masterPassword: data.masterPassword,
         }),
       })
 
@@ -130,57 +122,6 @@ export function SignupForm() {
             </div>
             {errors.password && (
               <p className="text-sm text-destructive">{errors.password.message}</p>
-            )}
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="masterPassword">Master Password</Label>
-            <div className="relative">
-              <Lock className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
-              <Input
-                id="masterPassword"
-                type={showMasterPassword ? 'text' : 'password'}
-                placeholder="••••••••"
-                className="pl-10 pr-10"
-                {...register('masterPassword')}
-              />
-              <button
-                type="button"
-                onClick={() => setShowMasterPassword(!showMasterPassword)}
-                className="absolute right-3 top-3 text-muted-foreground hover:text-foreground"
-              >
-                {showMasterPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-              </button>
-            </div>
-            {errors.masterPassword && (
-              <p className="text-sm text-destructive">{errors.masterPassword.message}</p>
-            )}
-            <p className="text-xs text-muted-foreground">
-              This is used to encrypt your passwords. Keep it safe!
-            </p>
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="confirmMasterPassword">Confirm Master Password</Label>
-            <div className="relative">
-              <Lock className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
-              <Input
-                id="confirmMasterPassword"
-                type={showConfirmMasterPassword ? 'text' : 'password'}
-                placeholder="••••••••"
-                className="pl-10 pr-10"
-                {...register('confirmMasterPassword')}
-              />
-              <button
-                type="button"
-                onClick={() => setShowConfirmMasterPassword(!showConfirmMasterPassword)}
-                className="absolute right-3 top-3 text-muted-foreground hover:text-foreground"
-              >
-                {showConfirmMasterPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-              </button>
-            </div>
-            {errors.confirmMasterPassword && (
-              <p className="text-sm text-destructive">{errors.confirmMasterPassword.message}</p>
             )}
           </div>
 

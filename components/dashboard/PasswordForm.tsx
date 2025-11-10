@@ -27,6 +27,7 @@ interface PasswordFormProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   onSuccess: () => void
+  mfaCode?: string
   initialData?: {
     id: string
     title: string
@@ -38,7 +39,7 @@ interface PasswordFormProps {
   }
 }
 
-export function PasswordForm({ open, onOpenChange, onSuccess, initialData }: PasswordFormProps) {
+export function PasswordForm({ open, onOpenChange, onSuccess, initialData, mfaCode }: PasswordFormProps) {
   const [showPassword, setShowPassword] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState('')
@@ -83,9 +84,8 @@ export function PasswordForm({ open, onOpenChange, onSuccess, initialData }: Pas
     setError('')
 
     try {
-      const masterPassword = sessionStorage.getItem('masterPassword')
-      if (!masterPassword) {
-        setError('Session expired. Please log in again.')
+      if (!mfaCode) {
+        setError('MFA verification required. Please request a new access code.')
         setIsLoading(false)
         return
       }
@@ -102,7 +102,7 @@ export function PasswordForm({ open, onOpenChange, onSuccess, initialData }: Pas
         },
         body: JSON.stringify({
           ...data,
-          masterPassword,
+          mfaCode,
         }),
       })
 

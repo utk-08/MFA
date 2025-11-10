@@ -1,50 +1,6 @@
 /**
- * MFA utilities for TOTP and Email verification
+ * MFA utilities for Email verification only
  */
-
-import { authenticator } from 'otplib'
-
-// Configure TOTP
-authenticator.options = {
-  step: 30,
-  window: 1,
-}
-
-/**
- * Generate TOTP secret for a user
- */
-export function generateTOTPSecret(): string {
-  return authenticator.generateSecret()
-}
-
-/**
- * Generate TOTP token from secret
- */
-export function generateTOTPToken(secret: string): string {
-  return authenticator.generate(secret)
-}
-
-/**
- * Verify TOTP token
- */
-export function verifyTOTPToken(token: string, secret: string): boolean {
-  try {
-    return authenticator.verify({ token, secret })
-  } catch {
-    return false
-  }
-}
-
-/**
- * Generate TOTP URI for QR code
- */
-export function generateTOTPURI(
-  secret: string,
-  email: string,
-  issuer: string = 'Password Manager'
-): string {
-  return authenticator.keyuri(email, issuer, secret)
-}
 
 /**
  * Generate a random 6-digit code for Email MFA
@@ -94,4 +50,3 @@ export function isCodeExpired(expiresAt: Date | string): boolean {
   const expires = typeof expiresAt === 'string' ? new Date(expiresAt) : expiresAt
   return new Date() > expires
 }
-

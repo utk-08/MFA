@@ -1,15 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase/server'
-import { verifyPassword } from '@/lib/encryption'
 import { generateSessionToken } from '@/lib/mfa'
 
 export async function POST(request: NextRequest) {
   try {
-    const { email, password, masterPassword, mfaToken } = await request.json()
+    const { email, password, mfaToken } = await request.json()
 
-    if (!email || !password || !masterPassword) {
+    if (!email || !password) {
       return NextResponse.json(
-        { error: 'Email, password, and master password are required' },
+        { error: 'Email and password are required' },
         { status: 400 }
       )
     }
@@ -54,26 +53,12 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // Verify master password
-    const isValidMasterPassword = await verifyPassword(
-      masterPassword,
-      user.master_password_hash
-    )
-
-    if (!isValidMasterPassword) {
-      return NextResponse.json(
-        { error: 'Invalid master password' },
-        { status: 401 }
-      )
-    }
-
-    // Get encryption key salt (stored as plain text, used with master password for key derivation)
+    // Get encryption key salt
     const encryptionKeySalt = user.encryption_key_salt
 
     // Check if MFA is enabled
     if (user.mfa_enabled) {
       // Check if MFA token is provided and verified
-      
       if (mfaToken) {
         // Check if MFA session is verified
         const { data: mfaSession } = await supabase
@@ -113,14 +98,13 @@ export async function POST(request: NextRequest) {
       const expiresAt = new Date()
       expiresAt.setMinutes(expiresAt.getMinutes() + 10)
 
-      // Store auth session reference in MFA session (we'll store it in a custom field)
-      // For now, we'll just create the MFA session
+      // Create MFA session for email verification
       const { error: sessionError } = await supabase
         .from('mfa_sessions')
         .insert({
           user_id: user.id,
           token: newMfaToken,
-          method: user.mfa_method || 'totp',
+          method: 'email',
           code: '', // Will be set when code is sent/verified
           expires_at: expiresAt.toISOString(),
           verified: false,
@@ -136,7 +120,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({
         requiresMFA: true,
         mfaToken: newMfaToken,
-        mfaMethod: user.mfa_method,
+        mfaMethod: 'email',
         // Store session token for later use
         sessionToken: authData.session?.access_token,
       })
@@ -173,4 +157,3 @@ export async function POST(request: NextRequest) {
     )
   }
 }
-

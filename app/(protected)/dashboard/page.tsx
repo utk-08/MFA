@@ -6,8 +6,9 @@ import { Button } from '@/components/ui/button'
 import { PasswordList } from '@/components/dashboard/PasswordList'
 import { PasswordForm } from '@/components/dashboard/PasswordForm'
 import { PasswordGenerator } from '@/components/dashboard/PasswordGenerator'
-import { Plus, LogOut, Settings, Key } from 'lucide-react'
-
+import { PasswordAccessGate } from '@/components/dashboard/PasswordAccessGate'
+import { Plus, LogOut, Settings, Key, Shield, Lock } from 'lucide-react'
+import { Card, CardContent } from '@/components/ui/card'
 
 interface Password {
   id: string
@@ -27,36 +28,48 @@ export default function DashboardPage() {
   const [isFormOpen, setIsFormOpen] = useState(false)
   const [isGeneratorOpen, setIsGeneratorOpen] = useState(false)
   const [editingPassword, setEditingPassword] = useState<Password | null>(null)
+  const [mfaCode, setMfaCode] = useState<string | null>(null)
+  const [isMfaVerified, setIsMfaVerified] = useState(false)
   const router = useRouter()
 
   useEffect(() => {
     // Check if user is logged in
     const session = sessionStorage.getItem('session')
-    const masterPassword = sessionStorage.getItem('masterPassword')
 
-    if (!session || !masterPassword) {
+    if (!session) {
       router.push('/login')
       return
     }
 
-    fetchPasswords()
+    // Don't auto-fetch passwords - wait for MFA verification
+    setIsLoading(false)
   }, [router])
 
-  const fetchPasswords = async () => {
-    try {
-      const masterPassword = sessionStorage.getItem('masterPassword')
-      if (!masterPassword) {
-        router.push('/login')
-        return
-      }
+  const handleMfaVerified = async (code: string) => {
+    setMfaCode(code)
+    setIsMfaVerified(true)
+    await fetchPasswords(code)
+  }
 
-      const response = await fetch(
-        `/api/passwords?masterPassword=${encodeURIComponent(masterPassword)}`
-      )
+  const fetchPasswords = async (code: string) => {
+    try {
+      setIsLoading(true)
+
+      // Use POST for password access to securely pass MFA code
+      const response = await fetch('/api/passwords', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          mfaCode: code,
+        }),
+      })
 
       if (!response.ok) {
         if (response.status === 401) {
-          router.push('/login')
+          setIsMfaVerified(false)
+          setMfaCode(null)
           return
         }
         throw new Error('Failed to fetch passwords')
@@ -72,16 +85,29 @@ export default function DashboardPage() {
   }
 
   const handleAddPassword = () => {
+    if (!mfaCode) {
+      setIsMfaVerified(false)
+      return
+    }
     setEditingPassword(null)
     setIsFormOpen(true)
   }
 
   const handleEditPassword = (password: Password) => {
+    if (!mfaCode) {
+      setIsMfaVerified(false)
+      return
+    }
     setEditingPassword(password)
     setIsFormOpen(true)
   }
 
   const handleDeletePassword = async (id: string) => {
+    if (!mfaCode) {
+      setIsMfaVerified(false)
+      return
+    }
+
     if (!confirm('Are you sure you want to delete this password?')) {
       return
     }
@@ -89,6 +115,12 @@ export default function DashboardPage() {
     try {
       const response = await fetch(`/api/passwords/${id}`, {
         method: 'DELETE',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          mfaCode: mfaCode,
+        }),
       })
 
       if (!response.ok) {
@@ -102,8 +134,10 @@ export default function DashboardPage() {
     }
   }
 
-  const handleFormSuccess = () => {
-    fetchPasswords()
+  const handleFormSuccess = async () => {
+    if (mfaCode) {
+      await fetchPasswords(mfaCode)
+    }
     setIsFormOpen(false)
     setEditingPassword(null)
   }
@@ -113,37 +147,69 @@ export default function DashboardPage() {
     router.push('/login')
   }
 
+  // Show MFA gate if not verified
+  if (!isMfaVerified) {
+    return <PasswordAccessGate onVerified={handleMfaVerified} />
+  }
+
   if (isLoading) {
     return (
-      <div className="flex min-h-screen items-center justify-center">
+      <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-blue-50 to-indigo-100 dark:from-gray-900 dark:to-gray-800">
         <div className="text-center">
-          <Key className="h-8 w-8 animate-spin mx-auto mb-4" />
-          <p className="text-muted-foreground">Loading...</p>
+          <Key className="h-8 w-8 animate-spin mx-auto mb-4 text-primary" />
+          <p className="text-muted-foreground">Loading your passwords...</p>
         </div>
       </div>
     )
   }
 
+  // Calculate statistics
+  const stats = {
+    total: passwords.length,
+    categories: new Set(passwords.map(p => p.category).filter(Boolean)).size,
+    recent: passwords.filter(p => {
+      const updated = new Date(p.updatedAt)
+      const weekAgo = new Date()
+      weekAgo.setDate(weekAgo.getDate() - 7)
+      return updated > weekAgo
+    }).length,
+  }
+
   return (
-    <div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100 dark:from-gray-900 dark:to-gray-800">
-      <nav className="bg-white dark:bg-gray-800 border-b">
+    <div className="min-h-screen bg-gradient-to-br from-blue-50 via-indigo-50 to-purple-50 dark:from-gray-900 dark:via-gray-800 dark:to-gray-900">
+      {/* Navigation Bar */}
+      <nav className="bg-white/80 dark:bg-gray-800/80 backdrop-blur-sm border-b sticky top-0 z-50">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex justify-between items-center h-16">
-            <div className="flex items-center gap-2">
-              <Key className="h-6 w-6 text-primary" />
-              <h1 className="text-xl font-bold">Password Manager</h1>
+            <div className="flex items-center gap-3">
+              <div className="h-10 w-10 rounded-lg bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center">
+                <Lock className="h-6 w-6 text-white" />
+              </div>
+              <div>
+                <h1 className="text-xl font-bold bg-gradient-to-r from-blue-600 to-indigo-600 bg-clip-text text-transparent">
+                  Password Manager
+                </h1>
+                <p className="text-xs text-muted-foreground">Secure & Protected</p>
+              </div>
             </div>
             <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 px-3 py-1.5 rounded-md bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800">
+                <Shield className="h-4 w-4 text-green-600 dark:text-green-400" />
+                <span className="text-xs font-medium text-green-700 dark:text-green-300">
+                  MFA Protected
+                </span>
+              </div>
               <Button
                 variant="ghost"
                 onClick={() => router.push('/settings')}
+                className="hidden sm:flex"
               >
                 <Settings className="h-4 w-4 mr-2" />
                 Settings
               </Button>
               <Button variant="ghost" onClick={handleLogout}>
                 <LogOut className="h-4 w-4 mr-2" />
-                Logout
+                <span className="hidden sm:inline">Logout</span>
               </Button>
             </div>
           </div>
@@ -151,24 +217,74 @@ export default function DashboardPage() {
       </nav>
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        <div className="flex justify-between items-center mb-6">
+        {/* Statistics Cards */}
+        {passwords.length > 0 && (
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8">
+            <Card className="border-l-4 border-l-blue-500">
+              <CardContent className="pt-6">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-sm font-medium text-muted-foreground">Total Passwords</p>
+                    <p className="text-2xl font-bold">{stats.total}</p>
+                  </div>
+                  <Key className="h-8 w-8 text-blue-500 opacity-50" />
+                </div>
+              </CardContent>
+            </Card>
+            <Card className="border-l-4 border-l-indigo-500">
+              <CardContent className="pt-6">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-sm font-medium text-muted-foreground">Categories</p>
+                    <p className="text-2xl font-bold">{stats.categories}</p>
+                  </div>
+                  <Settings className="h-8 w-8 text-indigo-500 opacity-50" />
+                </div>
+              </CardContent>
+            </Card>
+            <Card className="border-l-4 border-l-purple-500">
+              <CardContent className="pt-6">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-sm font-medium text-muted-foreground">Updated This Week</p>
+                    <p className="text-2xl font-bold">{stats.recent}</p>
+                  </div>
+                  <Shield className="h-8 w-8 text-purple-500 opacity-50" />
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+        )}
+
+        {/* Header Section */}
+        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
           <div>
-            <h2 className="text-2xl font-bold">My Passwords</h2>
+            <h2 className="text-3xl font-bold mb-2">My Passwords</h2>
             <p className="text-muted-foreground">
-              {passwords.length} password{passwords.length !== 1 ? 's' : ''} saved
+              {passwords.length === 0
+                ? 'Start securing your digital life'
+                : `Manage ${passwords.length} saved password${passwords.length !== 1 ? 's' : ''}`}
             </p>
           </div>
-          <div className="flex gap-2">
-            <Button variant="outline" onClick={() => setIsGeneratorOpen(true)}>
+          <div className="flex gap-2 w-full sm:w-auto">
+            <Button
+              variant="outline"
+              onClick={() => setIsGeneratorOpen(true)}
+              className="flex-1 sm:flex-initial"
+            >
               Generate Password
             </Button>
-            <Button onClick={handleAddPassword}>
+            <Button
+              onClick={handleAddPassword}
+              className="flex-1 sm:flex-initial bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700"
+            >
               <Plus className="h-4 w-4 mr-2" />
               Add Password
             </Button>
           </div>
         </div>
 
+        {/* Password List */}
         <PasswordList
           passwords={passwords}
           onEdit={handleEditPassword}
@@ -176,22 +292,22 @@ export default function DashboardPage() {
         />
       </main>
 
+      {/* Modals */}
       <PasswordForm
         open={isFormOpen}
         onOpenChange={setIsFormOpen}
         onSuccess={handleFormSuccess}
         initialData={editingPassword || undefined}
+        mfaCode={mfaCode || undefined}
       />
 
       <PasswordGenerator
         open={isGeneratorOpen}
         onOpenChange={setIsGeneratorOpen}
         onPasswordGenerated={(password) => {
-          // This will be handled by the form component
           setIsGeneratorOpen(false)
         }}
       />
     </div>
   )
 }
-
