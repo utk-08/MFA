@@ -13,13 +13,15 @@ import { Card, CardContent } from '@/components/ui/card'
 interface Password {
   id: string
   title: string
-  username: string
-  password: string
+  username: string | null
+  password: string | null
   websiteUrl?: string
-  notes?: string
+  notes?: string | null
   category?: string
-  createdAt: string
-  updatedAt: string
+  createdAt?: string
+  updatedAt?: string
+  decryptionError?: boolean
+  needsReencryption?: boolean
 }
 
 export default function DashboardPage() {
@@ -116,6 +118,11 @@ export default function DashboardPage() {
       setIsMfaVerified(false)
       return
     }
+    // Don't allow editing passwords that can't be decrypted
+    if (password.decryptionError || !password.username || !password.password) {
+      alert('This password cannot be edited because it could not be decrypted. Please delete and recreate it.')
+      return
+    }
     setEditingPassword(password)
     setIsFormOpen(true)
   }
@@ -191,6 +198,7 @@ export default function DashboardPage() {
     total: passwords.length,
     categories: new Set(passwords.map(p => p.category).filter(Boolean)).size,
     recent: passwords.filter(p => {
+      if (!p.updatedAt) return false
       const updated = new Date(p.updatedAt)
       const weekAgo = new Date()
       weekAgo.setDate(weekAgo.getDate() - 7)

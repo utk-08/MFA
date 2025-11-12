@@ -31,10 +31,10 @@ interface PasswordFormProps {
   initialData?: {
     id: string
     title: string
-    username: string
-    password: string
+    username: string | null
+    password: string | null
     websiteUrl?: string
-    notes?: string
+    notes?: string | null
     category?: string
   }
 }
@@ -54,7 +54,14 @@ export function PasswordForm({ open, onOpenChange, onSuccess, initialData, acces
     formState: { errors },
   } = useForm<PasswordFormData>({
     resolver: zodResolver(passwordSchema),
-    defaultValues: initialData || {
+    defaultValues: initialData ? {
+      title: initialData.title || '',
+      username: initialData.username || '',
+      password: initialData.password || '',
+      websiteUrl: initialData.websiteUrl || '',
+      notes: initialData.notes || '',
+      category: initialData.category || '',
+    } : {
       title: '',
       username: '',
       password: '',
@@ -66,7 +73,14 @@ export function PasswordForm({ open, onOpenChange, onSuccess, initialData, acces
 
   useEffect(() => {
     if (initialData) {
-      reset(initialData)
+      reset({
+        title: initialData.title || '',
+        username: initialData.username || '',
+        password: initialData.password || '',
+        websiteUrl: initialData.websiteUrl || '',
+        notes: initialData.notes || '',
+        category: initialData.category || '',
+      })
     } else {
       reset({
         title: '',
