@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
-import { encryptWithSession, decryptWithSession } from '@/lib/encryption'
+import { encryptWithSession, decryptWithSession, encryptWithStableKey, decryptWithStableKey } from '@/lib/encryption'
 import { isCodeExpired } from '@/lib/mfa'
 
 // Helper function to verify access token for password access
@@ -98,45 +98,125 @@ async function handleFetchPasswordsWithToken(request: NextRequest, accessToken: 
       })
     }
 
-    // Decrypt passwords using session-based encryption
+    // Decrypt passwords - try both methods to handle old and new encryption
     const decryptedPasswords = await Promise.all(
       (passwords || []).map(async (password) => {
+        let decryptedUsername: string | null = null
+        let decryptedPassword: string | null = null
+        let decryptedNotes: string | null = null
+        let needsReencryption = false
+
+        // Try stable key decryption first (for new passwords)
         try {
-          const decryptedUsername = await decryptWithSession(
+          decryptedUsername = await decryptWithStableKey(
             password.username,
             user.id,
-            sessionToken,
             encryptionKeySalt
           )
-          const decryptedPassword = await decryptWithSession(
+          decryptedPassword = await decryptWithStableKey(
             password.password,
             user.id,
-            sessionToken,
             encryptionKeySalt
           )
-          const decryptedNotes = password.notes
-            ? await decryptWithSession(
+          if (password.notes) {
+            decryptedNotes = await decryptWithStableKey(
+              password.notes,
+              user.id,
+              encryptionKeySalt
+            )
+          }
+        } catch (stableError) {
+          // Try session-based decryption for old passwords (created in current session)
+          try {
+            decryptedUsername = await decryptWithSession(
+              password.username,
+              user.id,
+              sessionToken,
+              encryptionKeySalt
+            )
+            decryptedPassword = await decryptWithSession(
+              password.password,
+              user.id,
+              sessionToken,
+              encryptionKeySalt
+            )
+            if (password.notes) {
+              decryptedNotes = await decryptWithSession(
                 password.notes,
                 user.id,
                 sessionToken,
                 encryptionKeySalt
               )
-            : null
-
-          return {
-            id: password.id,
-            title: password.title,
-            username: decryptedUsername,
-            password: decryptedPassword,
-            websiteUrl: password.website_url,
-            notes: decryptedNotes,
-            category: password.category,
-            createdAt: password.created_at,
-            updatedAt: password.updated_at,
+            }
+            // If session-based worked, mark for re-encryption with stable key
+            needsReencryption = true
+          } catch (sessionError) {
+            // Both methods failed - password was encrypted with a different session token
+            console.error(`Decryption failed for password ${password.id} (title: ${password.title}):`, {
+              stableError: stableError instanceof Error ? stableError.message : String(stableError),
+              sessionError: sessionError instanceof Error ? sessionError.message : String(sessionError),
+              note: 'Password may have been encrypted with a different session token. It needs to be re-encrypted.'
+            })
+            // Return password with error flag so user knows it exists but can't be decrypted
+            return {
+              id: password.id,
+              title: password.title,
+              username: null,
+              password: null,
+              websiteUrl: password.website_url,
+              notes: null,
+              category: password.category,
+              createdAt: password.created_at,
+              updatedAt: password.updated_at,
+              decryptionError: true,
+              needsReencryption: true,
+            }
           }
-        } catch (error) {
-          console.error('Decryption error:', error)
-          return null
+        }
+
+        // If we successfully decrypted with session-based, re-encrypt with stable key
+        if (needsReencryption && decryptedUsername && decryptedPassword) {
+          try {
+            const reencryptedUsername = await encryptWithStableKey(
+              decryptedUsername,
+              user.id,
+              encryptionKeySalt
+            )
+            const reencryptedPassword = await encryptWithStableKey(
+              decryptedPassword,
+              user.id,
+              encryptionKeySalt
+            )
+            const reencryptedNotes = decryptedNotes
+              ? await encryptWithStableKey(decryptedNotes, user.id, encryptionKeySalt)
+              : null
+
+            // Update password in database with stable key encryption
+            await supabase
+              .from('passwords')
+              .update({
+                username: reencryptedUsername,
+                password: reencryptedPassword,
+                notes: reencryptedNotes,
+              })
+              .eq('id', password.id)
+              .eq('user_id', user.id)
+          } catch (reencryptError) {
+            console.error(`Failed to re-encrypt password ${password.id}:`, reencryptError)
+            // Continue anyway - password is decrypted, just not re-encrypted yet
+          }
+        }
+
+        return {
+          id: password.id,
+          title: password.title,
+          username: decryptedUsername,
+          password: decryptedPassword,
+          websiteUrl: password.website_url,
+          notes: decryptedNotes,
+          category: password.category,
+          createdAt: password.created_at,
+          updatedAt: password.updated_at,
         }
       })
     )
@@ -238,23 +318,20 @@ export async function POST(request: NextRequest) {
     }
 
     const encryptionKeySalt = userData.encryption_key_salt
-    const sessionToken = session.access_token
 
-    // Encrypt password data using session-based encryption
-    const encryptedUsername = await encryptWithSession(
+    // Encrypt password data using stable key (works across sessions)
+    const encryptedUsername = await encryptWithStableKey(
       username,
       user.id,
-      sessionToken,
       encryptionKeySalt
     )
-    const encryptedPassword = await encryptWithSession(
+    const encryptedPassword = await encryptWithStableKey(
       password,
       user.id,
-      sessionToken,
       encryptionKeySalt
     )
     const encryptedNotes = notes
-      ? await encryptWithSession(notes, user.id, sessionToken, encryptionKeySalt)
+      ? await encryptWithStableKey(notes, user.id, encryptionKeySalt)
       : null
 
     // Insert password into database
@@ -351,7 +428,6 @@ export async function PUT(request: NextRequest) {
     }
 
     const encryptionKeySalt = userData.encryption_key_salt
-    const sessionToken = session.access_token
 
     // Check if password exists and belongs to user
     const { data: existingPassword, error: checkError } = await supabase
@@ -375,26 +451,24 @@ export async function PUT(request: NextRequest) {
     if (websiteUrl !== undefined) updateData.website_url = websiteUrl || null
     if (category !== undefined) updateData.category = category || null
 
-    // Encrypt sensitive data if provided using session-based encryption
+    // Encrypt sensitive data if provided using stable key (works across sessions)
     if (username !== undefined) {
-      updateData.username = await encryptWithSession(
+      updateData.username = await encryptWithStableKey(
         username,
         user.id,
-        sessionToken,
         encryptionKeySalt
       )
     }
     if (password !== undefined) {
-      updateData.password = await encryptWithSession(
+      updateData.password = await encryptWithStableKey(
         password,
         user.id,
-        sessionToken,
         encryptionKeySalt
       )
     }
     if (notes !== undefined) {
       updateData.notes = notes
-        ? await encryptWithSession(notes, user.id, sessionToken, encryptionKeySalt)
+        ? await encryptWithStableKey(notes, user.id, encryptionKeySalt)
         : null
     }
 

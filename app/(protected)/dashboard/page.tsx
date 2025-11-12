@@ -141,14 +141,19 @@ export default function DashboardPage() {
         }),
       })
 
+      const result = await response.json()
+
       if (!response.ok) {
-        throw new Error('Failed to delete password')
+        const errorMessage = result.error || 'Failed to delete password'
+        throw new Error(errorMessage)
       }
 
+      // Successfully deleted - remove from local state
       setPasswords(passwords.filter((p) => p.id !== id))
     } catch (error) {
       console.error('Failed to delete password:', error)
-      alert('Failed to delete password. Please try again.')
+      const errorMessage = error instanceof Error ? error.message : 'Failed to delete password. Please try again.'
+      alert(errorMessage)
     }
   }
 

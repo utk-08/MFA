@@ -9,13 +9,15 @@ import { Button } from '@/components/ui/button'
 interface Password {
   id: string
   title: string
-  username: string
-  password: string
+  username: string | null
+  password: string | null
   websiteUrl?: string
-  notes?: string
+  notes?: string | null
   category?: string
-  createdAt: string
-  updatedAt: string
+  createdAt?: string
+  updatedAt?: string
+  decryptionError?: boolean
+  needsReencryption?: boolean
 }
 
 interface PasswordListProps {
@@ -41,12 +43,13 @@ export function PasswordList({ passwords, onEdit, onDelete }: PasswordListProps)
 
   const filteredPasswords = useMemo(() => {
     return passwords.filter((password) => {
+      const searchLower = searchQuery.toLowerCase()
       const matchesSearch =
-        password.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        password.username.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        password.title.toLowerCase().includes(searchLower) ||
+        (password.username && password.username.toLowerCase().includes(searchLower)) ||
         (password.websiteUrl &&
-          password.websiteUrl.toLowerCase().includes(searchQuery.toLowerCase())) ||
-        (password.notes && password.notes.toLowerCase().includes(searchQuery.toLowerCase()))
+          password.websiteUrl.toLowerCase().includes(searchLower)) ||
+        (password.notes && password.notes.toLowerCase().includes(searchLower))
 
       const matchesCategory = !categoryFilter || password.category === categoryFilter
 

@@ -126,3 +126,63 @@ export async function decryptWithSession(
   const key = await deriveKeyFromSession(userId, sessionToken, salt)
   return decrypt(encryptedData, key)
 }
+
+// Derive stable encryption key from user (user_id + salt only, no session token)
+// This allows passwords to be decrypted across different sessions
+export async function deriveStableKey(
+  userId: string,
+  salt: string
+): Promise<CryptoKey> {
+  const saltBuffer = Uint8Array.from(
+    salt.match(/.{1,2}/g)!.map((byte) => parseInt(byte, 16))
+  )
+
+  // Combine user_id and salt (no session token for stability)
+  const combined = `${userId}:${salt}`
+  const combinedBuffer = new TextEncoder().encode(combined)
+
+  // Import combined data as key material
+  const materialKey = await crypto.subtle.importKey(
+    'raw',
+    combinedBuffer,
+    'PBKDF2',
+    false,
+    ['deriveBits', 'deriveKey']
+  )
+
+  // Derive key using PBKDF2
+  const key = await crypto.subtle.deriveKey(
+    {
+      name: 'PBKDF2',
+      salt: saltBuffer,
+      iterations: 100000,
+      hash: 'SHA-256',
+    },
+    materialKey,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt', 'decrypt']
+  )
+
+  return key
+}
+
+// Encrypt data with stable key (convenience function)
+export async function encryptWithStableKey(
+  data: string,
+  userId: string,
+  salt: string
+): Promise<string> {
+  const key = await deriveStableKey(userId, salt)
+  return encrypt(data, key)
+}
+
+// Decrypt data with stable key (convenience function)
+export async function decryptWithStableKey(
+  encryptedData: string,
+  userId: string,
+  salt: string
+): Promise<string> {
+  const key = await deriveStableKey(userId, salt)
+  return decrypt(encryptedData, key)
+}

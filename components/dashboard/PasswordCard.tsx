@@ -10,20 +10,26 @@ interface PasswordCardProps {
   password: {
     id: string
     title: string
-    username: string
-    password: string
+    username: string | null
+    password: string | null
     websiteUrl?: string
-    notes?: string
+    notes?: string | null
     category?: string
     createdAt?: string
     updatedAt?: string
+    decryptionError?: boolean
+    needsReencryption?: boolean
   }
   onEdit: (password: any) => void
   onDelete: (id: string) => void
 }
 
 // Calculate password strength
-function getPasswordStrength(password: string): { strength: 'weak' | 'medium' | 'strong' | 'very-strong', score: number } {
+function getPasswordStrength(password: string | null): { strength: 'weak' | 'medium' | 'strong' | 'very-strong', score: number } {
+  if (!password) {
+    return { strength: 'weak', score: 0 }
+  }
+  
   let score = 0
   if (password.length >= 8) score++
   if (password.length >= 12) score++
@@ -42,6 +48,7 @@ export function PasswordCard({ password, onEdit, onDelete }: PasswordCardProps) 
   const [showPassword, setShowPassword] = useState(false)
   const [copiedField, setCopiedField] = useState<'username' | 'password' | null>(null)
   const passwordStrength = getPasswordStrength(password.password)
+  const hasDecryptionError = password.decryptionError || !password.password || !password.username
 
   const copyToClipboard = async (text: string, field: 'username' | 'password') => {
     try {
@@ -69,12 +76,21 @@ export function PasswordCard({ password, onEdit, onDelete }: PasswordCardProps) 
   }
 
   return (
-    <Card className="hover:shadow-lg transition-all duration-200 border-l-4 border-l-primary/20 hover:border-l-primary">
+    <Card className={`hover:shadow-lg transition-all duration-200 border-l-4 ${
+      hasDecryptionError 
+        ? 'border-l-destructive/50 hover:border-l-destructive' 
+        : 'border-l-primary/20 hover:border-l-primary'
+    }`}>
       <CardHeader className="pb-3">
         <div className="flex items-start justify-between gap-2">
           <div className="flex-1 min-w-0">
             <CardTitle className="text-lg font-semibold truncate">{password.title}</CardTitle>
             <div className="flex items-center gap-2 mt-2 flex-wrap">
+              {hasDecryptionError && (
+                <Badge variant="destructive" className="text-xs">
+                  Decryption Error
+                </Badge>
+              )}
               {password.category && (
                 <Badge variant="secondary" className="text-xs">
                   {password.category}
@@ -116,82 +132,95 @@ export function PasswordCard({ password, onEdit, onDelete }: PasswordCardProps) 
           <label className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
             Username / Email
           </label>
-          <div className="flex items-center gap-2 p-2 bg-muted/50 rounded-md">
-            <p className="font-mono text-sm flex-1 truncate">{password.username}</p>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-7 w-7 shrink-0"
-              onClick={() => copyToClipboard(password.username, 'username')}
-              title="Copy username"
-            >
-              {copiedField === 'username' ? (
-                <Check className="h-4 w-4 text-green-600" />
-              ) : (
-                <Copy className="h-4 w-4" />
-              )}
-            </Button>
-          </div>
-        </div>
-
-        {/* Password Field */}
-        <div className="space-y-1">
-          <div className="flex items-center justify-between">
-            <label className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
-              Password
-            </label>
-            <div className="flex items-center gap-2">
-              <div className="flex gap-1">
-                {[1, 2, 3, 4].map((i) => (
-                  <div
-                    key={i}
-                    className={`h-1 w-3 rounded-full ${
-                      i <= passwordStrength.score
-                        ? getStrengthColor()
-                        : 'bg-muted'
-                    }`}
-                  />
-                ))}
-              </div>
-              <span className="text-xs text-muted-foreground capitalize">
-                {passwordStrength.strength}
-              </span>
+          {hasDecryptionError ? (
+            <div className="flex items-center gap-2 p-2 bg-destructive/10 rounded-md border border-destructive/20">
+              <p className="text-sm text-destructive flex-1">
+                Unable to decrypt. Please delete and recreate this password.
+              </p>
             </div>
-          </div>
-          <div className="flex items-center gap-2 p-2 bg-muted/50 rounded-md">
-            <p className="font-mono text-sm flex-1 truncate">
-              {showPassword ? password.password : '••••••••••••'}
-            </p>
-            <div className="flex gap-1 shrink-0">
+          ) : (
+            <div className="flex items-center gap-2 p-2 bg-muted/50 rounded-md">
+              <p className="font-mono text-sm flex-1 truncate">{password.username || ''}</p>
               <Button
                 variant="ghost"
                 size="icon"
-                className="h-7 w-7"
-                onClick={() => setShowPassword(!showPassword)}
-                title={showPassword ? 'Hide password' : 'Show password'}
+                className="h-7 w-7 shrink-0"
+                onClick={() => password.username && copyToClipboard(password.username, 'username')}
+                title="Copy username"
+                disabled={!password.username}
               >
-                {showPassword ? (
-                  <EyeOff className="h-4 w-4" />
-                ) : (
-                  <Eye className="h-4 w-4" />
-                )}
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-7 w-7"
-                onClick={() => copyToClipboard(password.password, 'password')}
-                title="Copy password"
-              >
-                {copiedField === 'password' ? (
+                {copiedField === 'username' ? (
                   <Check className="h-4 w-4 text-green-600" />
                 ) : (
                   <Copy className="h-4 w-4" />
                 )}
               </Button>
             </div>
-          </div>
+          )}
         </div>
+
+        {/* Password Field */}
+        {!hasDecryptionError && (
+          <div className="space-y-1">
+            <div className="flex items-center justify-between">
+              <label className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
+                Password
+              </label>
+              <div className="flex items-center gap-2">
+                <div className="flex gap-1">
+                  {[1, 2, 3, 4].map((i) => (
+                    <div
+                      key={i}
+                      className={`h-1 w-3 rounded-full ${
+                        i <= passwordStrength.score
+                          ? getStrengthColor()
+                          : 'bg-muted'
+                      }`}
+                    />
+                  ))}
+                </div>
+                <span className="text-xs text-muted-foreground capitalize">
+                  {passwordStrength.strength}
+                </span>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 p-2 bg-muted/50 rounded-md">
+              <p className="font-mono text-sm flex-1 truncate">
+                {showPassword ? (password.password || '') : '••••••••••••'}
+              </p>
+              <div className="flex gap-1 shrink-0">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="h-7 w-7"
+                  onClick={() => setShowPassword(!showPassword)}
+                  title={showPassword ? 'Hide password' : 'Show password'}
+                  disabled={!password.password}
+                >
+                  {showPassword ? (
+                    <EyeOff className="h-4 w-4" />
+                  ) : (
+                    <Eye className="h-4 w-4" />
+                  )}
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="h-7 w-7"
+                  onClick={() => password.password && copyToClipboard(password.password, 'password')}
+                  title="Copy password"
+                  disabled={!password.password}
+                >
+                  {copiedField === 'password' ? (
+                    <Check className="h-4 w-4 text-green-600" />
+                  ) : (
+                    <Copy className="h-4 w-4" />
+                  )}
+                </Button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Website URL */}
         {password.websiteUrl && (
@@ -215,7 +244,7 @@ export function PasswordCard({ password, onEdit, onDelete }: PasswordCardProps) 
         )}
 
         {/* Notes */}
-        {password.notes && (
+        {password.notes && !hasDecryptionError && (
           <div className="space-y-1">
             <label className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
               Notes
