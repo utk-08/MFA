@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -18,16 +18,38 @@ export function PasswordAccessGate({ onVerified, children }: PasswordAccessGateP
   const [isSendingCode, setIsSendingCode] = useState(false)
   const [error, setError] = useState('')
   const [codeSent, setCodeSent] = useState(false)
+  const hasRequestedCode = useRef(false)
+  const isRequestingRef = useRef(false)
 
-  // Auto-request code on mount
+  // Auto-request code on mount (only once)
   useEffect(() => {
-    requestCode()
+    // Check if we've recently requested a code (within last 10 seconds)
+    const lastRequestTime = sessionStorage.getItem('lastPasswordAccessCodeRequest')
+    const now = Date.now()
+    const timeSinceLastRequest = lastRequestTime ? now - parseInt(lastRequestTime, 10) : Infinity
+    
+    // Only request if:
+    // 1. We haven't requested in this component instance
+    // 2. We haven't requested in the last 10 seconds (prevents rapid remounts)
+    // 3. We're not currently requesting
+    if (!hasRequestedCode.current && !isRequestingRef.current && timeSinceLastRequest > 10000) {
+      hasRequestedCode.current = true
+      sessionStorage.setItem('lastPasswordAccessCodeRequest', now.toString())
+      requestCode()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   const requestCode = async () => {
+    // Prevent multiple simultaneous requests
+    if (isSendingCode || isRequestingRef.current) {
+      console.log('Request already in progress, skipping...')
+      return
+    }
+
+    isRequestingRef.current = true
     setIsSendingCode(true)
     setError('')
-    setCodeSent(false)
 
     try {
       const response = await fetch('/api/auth/mfa/request-password-access', {
@@ -42,11 +64,14 @@ export function PasswordAccessGate({ onVerified, children }: PasswordAccessGateP
       if (!response.ok) {
         setError(result.error || 'Failed to send code')
         setIsSendingCode(false)
+        isRequestingRef.current = false
+        hasRequestedCode.current = false // Allow retry on error
         return
       }
 
       setCodeSent(true)
       setIsSendingCode(false)
+      isRequestingRef.current = false
 
       // In development, show the code
       if (result.code) {
@@ -55,6 +80,8 @@ export function PasswordAccessGate({ onVerified, children }: PasswordAccessGateP
     } catch (err) {
       setError('An error occurred. Please try again.')
       setIsSendingCode(false)
+      isRequestingRef.current = false
+      hasRequestedCode.current = false // Allow retry on error
     }
   }
 
@@ -86,19 +113,21 @@ export function PasswordAccessGate({ onVerified, children }: PasswordAccessGateP
         return
       }
 
-      // Code verified, pass it to parent
-      onVerified(code)
+      // Code verified, store access token and pass it to parent
+      if (result.accessToken) {
+        sessionStorage.setItem('passwordAccessToken', result.accessToken)
+        sessionStorage.setItem('passwordAccessTokenExpiry', result.expiresAt)
+      }
+      sessionStorage.removeItem('lastPasswordAccessCodeRequest')
+      onVerified(result.accessToken)
     } catch (err) {
       setError('An error occurred. Please try again.')
       setIsLoading(false)
     }
   }
 
-  // If verified, show children
-  if (children && codeSent && code.length === 6) {
-    // This will be handled by parent component
-    return <>{children}</>
-  }
+  // Don't show children until verification is complete
+  // The parent component controls when to show children based on isMfaVerified
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-blue-50 to-indigo-100 dark:from-gray-900 dark:to-gray-800 p-4">
@@ -175,7 +204,12 @@ export function PasswordAccessGate({ onVerified, children }: PasswordAccessGateP
 
               <div className="text-center">
                 <button
-                  onClick={requestCode}
+                  onClick={() => {
+                    hasRequestedCode.current = false // Reset flag to allow resend
+                    isRequestingRef.current = false // Reset requesting flag
+                    sessionStorage.setItem('lastPasswordAccessCodeRequest', Date.now().toString())
+                    requestCode()
+                  }}
                   disabled={isSendingCode}
                   className="text-sm text-primary hover:underline"
                 >
@@ -189,4 +223,3 @@ export function PasswordAccessGate({ onVerified, children }: PasswordAccessGateP
     </div>
   )
 }
-

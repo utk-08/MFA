@@ -1,55 +1,43 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { encryptWithSession, decryptWithSession } from '@/lib/encryption'
-import { verifyMFACode, isCodeExpired } from '@/lib/mfa'
+import { isCodeExpired } from '@/lib/mfa'
 
-// Helper function to verify MFA code for password access
-async function verifyPasswordAccessCode(
+// Helper function to verify access token for password access
+async function verifyPasswordAccessToken(
   supabase: any,
   userId: string,
-  mfaCode: string
+  accessToken: string
 ): Promise<boolean> {
-  if (!mfaCode) {
+  if (!accessToken) {
     return false
   }
 
-  // Find the code in database
-  const { data: accessCodes, error: fetchError } = await supabase
-    .from('password_access_codes')
+  // Find the token in database
+  const { data: token, error: fetchError } = await supabase
+    .from('temporary_access_tokens')
     .select('*')
     .eq('user_id', userId)
+    .eq('token', accessToken)
     .eq('used', false)
-    .order('created_at', { ascending: false })
-    .limit(10)
+    .single()
 
-  if (fetchError || !accessCodes) {
+  if (fetchError || !token) {
     return false
   }
 
-  // Find matching code
-  for (const accessCode of accessCodes) {
-    // Check if expired
-    if (isCodeExpired(accessCode.expires_at)) {
-      continue
-    }
-
-    // Verify code hash
-    const isValid = await verifyMFACode(mfaCode, accessCode.code_hash)
-    if (isValid) {
-      // Mark code as used
-      await supabase
-        .from('password_access_codes')
-        .update({ used: true })
-        .eq('id', accessCode.id)
-      return true
-    }
+  // Check if token is expired
+  if (isCodeExpired(token.expires_at)) {
+    return false
   }
 
-  return false
+  // DO NOT mark token as used - it should remain valid for the session
+  // This allows multiple password operations within the same MFA session
+  return true
 }
 
-// Helper function to fetch passwords
-async function handleFetchPasswords(request: NextRequest, mfaCode: string) {
+// Helper function to fetch passwords with access token
+async function handleFetchPasswordsWithToken(request: NextRequest, accessToken: string) {
   try {
     const supabase = await createClient()
     const { data: { user } } = await supabase.auth.getUser()
@@ -62,11 +50,11 @@ async function handleFetchPasswords(request: NextRequest, mfaCode: string) {
       )
     }
 
-    // Verify MFA code
-    const isValidCode = await verifyPasswordAccessCode(supabase, user.id, mfaCode)
-    if (!isValidCode) {
+    // Verify access token
+    const isValidToken = await verifyPasswordAccessToken(supabase, user.id, accessToken)
+    if (!isValidToken) {
       return NextResponse.json(
-        { error: 'Invalid or expired MFA code' },
+        { error: 'Invalid or expired access token' },
         { status: 401 }
       )
     }
@@ -157,8 +145,7 @@ async function handleFetchPasswords(request: NextRequest, mfaCode: string) {
   }
 }
 
-// GET - Fetch all passwords for the user
-// Note: Using POST for password access to securely pass MFA code in body
+// GET - Fetch all passwords for the user (using access token in header)
 export async function GET(request: NextRequest) {
   try {
     const supabase = await createClient()
@@ -172,104 +159,17 @@ export async function GET(request: NextRequest) {
       )
     }
 
-    // For GET requests, MFA code should be in query params (less secure but works)
-    // Better to use POST for password operations
-    const { searchParams } = new URL(request.url)
-    const mfaCode = searchParams.get('mfaCode')
+    // Get access token from header
+    const accessToken = request.headers.get('x-access-token')
 
-    if (!mfaCode) {
+    if (!accessToken) {
       return NextResponse.json(
-        { error: 'MFA code required for password access' },
+        { error: 'Access token required' },
         { status: 400 }
       )
     }
 
-    // Verify MFA code
-    const isValidCode = await verifyPasswordAccessCode(supabase, user.id, mfaCode)
-    if (!isValidCode) {
-      return NextResponse.json(
-        { error: 'Invalid or expired MFA code' },
-        { status: 401 }
-      )
-    }
-
-    // Get user record for encryption salt
-    const { data: userData, error: userError } = await supabase
-      .from('users')
-      .select('encryption_key_salt')
-      .eq('id', user.id)
-      .single()
-
-    if (userError || !userData) {
-      return NextResponse.json(
-        { error: 'User not found' },
-        { status: 404 }
-      )
-    }
-
-    const encryptionKeySalt = userData.encryption_key_salt
-    const sessionToken = session.access_token
-
-    // Get passwords
-    const { data: passwords, error: passwordsError } = await supabase
-      .from('passwords')
-      .select('*')
-      .eq('user_id', user.id)
-      .order('created_at', { ascending: false })
-
-    if (passwordsError) {
-      return NextResponse.json(
-        { error: 'Failed to fetch passwords' },
-        { status: 500 }
-      )
-    }
-
-    // Decrypt passwords using session-based encryption
-    const decryptedPasswords = await Promise.all(
-      (passwords || []).map(async (password) => {
-        try {
-          const decryptedUsername = await decryptWithSession(
-            password.username,
-            user.id,
-            sessionToken,
-            encryptionKeySalt
-          )
-          const decryptedPassword = await decryptWithSession(
-            password.password,
-            user.id,
-            sessionToken,
-            encryptionKeySalt
-          )
-          const decryptedNotes = password.notes
-            ? await decryptWithSession(
-                password.notes,
-                user.id,
-                sessionToken,
-                encryptionKeySalt
-              )
-            : null
-
-          return {
-            id: password.id,
-            title: password.title,
-            username: decryptedUsername,
-            password: decryptedPassword,
-            websiteUrl: password.website_url,
-            notes: decryptedNotes,
-            category: password.category,
-            createdAt: password.created_at,
-            updatedAt: password.updated_at,
-          }
-        } catch (error) {
-          console.error('Decryption error:', error)
-          return null
-        }
-      })
-    )
-
-    return NextResponse.json({
-      passwords: decryptedPasswords.filter((p) => p !== null),
-    })
+    return await handleFetchPasswordsWithToken(request, accessToken)
   } catch (error) {
     console.error('Get passwords error:', error)
     return NextResponse.json(
@@ -279,21 +179,16 @@ export async function GET(request: NextRequest) {
   }
 }
 
-// POST - Fetch passwords (with MFA code in body) or Create a new password
+// POST - Create a new password
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json()
-    const { title, username, password, websiteUrl, notes, category, mfaCode } = body
+    const { title, username, password, websiteUrl, notes, category, accessToken } = body
 
-    // If only mfaCode is provided, this is a password fetch request
-    if (mfaCode && !title && !username && !password) {
-      return handleFetchPasswords(request, mfaCode)
-    }
-
-    // Otherwise, this is a create password request
-    if (!title || !username || !password || !mfaCode) {
+    // This is a create password request
+    if (!title || !username || !password || !accessToken) {
       return NextResponse.json(
-        { error: 'Title, username, password, and MFA code are required' },
+        { error: 'Title, username, password, and access token are required' },
         { status: 400 }
       )
     }
@@ -309,11 +204,11 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // Verify MFA code
-    const isValidCode = await verifyPasswordAccessCode(supabase, user.id, mfaCode)
-    if (!isValidCode) {
+    // Verify access token
+    const isValidToken = await verifyPasswordAccessToken(supabase, user.id, accessToken)
+    if (!isValidToken) {
       return NextResponse.json(
-        { error: 'Invalid or expired MFA code' },
+        { error: 'Invalid or expired access token' },
         { status: 401 }
       )
     }

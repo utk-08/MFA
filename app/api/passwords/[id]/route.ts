@@ -1,51 +1,39 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { encryptWithSession, decryptWithSession } from '@/lib/encryption'
-import { verifyMFACode, isCodeExpired } from '@/lib/mfa'
+import { isCodeExpired } from '@/lib/mfa'
 
-// Helper function to verify MFA code for password access
-async function verifyPasswordAccessCode(
+// Helper function to verify access token for password access
+async function verifyPasswordAccessToken(
   supabase: any,
   userId: string,
-  mfaCode: string
+  accessToken: string
 ): Promise<boolean> {
-  if (!mfaCode) {
+  if (!accessToken) {
     return false
   }
 
-  // Find the code in database
-  const { data: accessCodes, error: fetchError } = await supabase
-    .from('password_access_codes')
+  // Find the token in database
+  const { data: token, error: fetchError } = await supabase
+    .from('temporary_access_tokens')
     .select('*')
     .eq('user_id', userId)
+    .eq('token', accessToken)
     .eq('used', false)
-    .order('created_at', { ascending: false })
-    .limit(10)
+    .single()
 
-  if (fetchError || !accessCodes) {
+  if (fetchError || !token) {
     return false
   }
 
-  // Find matching code
-  for (const accessCode of accessCodes) {
-    // Check if expired
-    if (isCodeExpired(accessCode.expires_at)) {
-      continue
-    }
-
-    // Verify code hash
-    const isValid = await verifyMFACode(mfaCode, accessCode.code_hash)
-    if (isValid) {
-      // Mark code as used
-      await supabase
-        .from('password_access_codes')
-        .update({ used: true })
-        .eq('id', accessCode.id)
-      return true
-    }
+  // Check if token is expired
+  if (isCodeExpired(token.expires_at)) {
+    return false
   }
 
-  return false
+  // DO NOT mark token as used - it should remain valid for the session
+  // This allows multiple password operations within the same MFA session
+  return true
 }
 
 // GET - Fetch a single password
@@ -66,23 +54,21 @@ export async function GET(
       )
     }
 
-    // For GET requests, MFA code should be in query params
-    // Better to use POST for password operations
-    const { searchParams } = new URL(request.url)
-    const mfaCode = searchParams.get('mfaCode')
+    // Get access token from header
+    const accessToken = request.headers.get('x-access-token')
 
-    if (!mfaCode) {
+    if (!accessToken) {
       return NextResponse.json(
-        { error: 'MFA code required for password access' },
+        { error: 'Access token required' },
         { status: 400 }
       )
     }
 
-    // Verify MFA code
-    const isValidCode = await verifyPasswordAccessCode(supabase, user.id, mfaCode)
-    if (!isValidCode) {
+    // Verify access token
+    const isValidToken = await verifyPasswordAccessToken(supabase, user.id, accessToken)
+    if (!isValidToken) {
       return NextResponse.json(
-        { error: 'Invalid or expired MFA code' },
+        { error: 'Invalid or expired access token' },
         { status: 401 }
       )
     }
@@ -163,12 +149,12 @@ export async function PUT(
 ) {
   try {
     const { id } = await params
-    const { title, username, password, websiteUrl, notes, category, mfaCode } =
+    const { title, username, password, websiteUrl, notes, category, accessToken } =
       await request.json()
 
-    if (!mfaCode) {
+    if (!accessToken) {
       return NextResponse.json(
-        { error: 'MFA code required for password access' },
+        { error: 'Access token required for password access' },
         { status: 400 }
       )
     }
@@ -184,11 +170,11 @@ export async function PUT(
       )
     }
 
-    // Verify MFA code
-    const isValidCode = await verifyPasswordAccessCode(supabase, user.id, mfaCode)
-    if (!isValidCode) {
+    // Verify access token
+    const isValidToken = await verifyPasswordAccessToken(supabase, user.id, accessToken)
+    if (!isValidToken) {
       return NextResponse.json(
-        { error: 'Invalid or expired MFA code' },
+        { error: 'Invalid or expired access token' },
         { status: 401 }
       )
     }
@@ -301,11 +287,11 @@ export async function DELETE(
   try {
     const { id } = await params
     const body = await request.json().catch(() => ({}))
-    const mfaCode = body.mfaCode
+    const accessToken = body.accessToken
 
-    if (!mfaCode) {
+    if (!accessToken) {
       return NextResponse.json(
-        { error: 'MFA code required for password access' },
+        { error: 'Access token required for password access' },
         { status: 400 }
       )
     }
@@ -320,11 +306,11 @@ export async function DELETE(
       )
     }
 
-    // Verify MFA code
-    const isValidCode = await verifyPasswordAccessCode(supabase, user.id, mfaCode)
-    if (!isValidCode) {
+    // Verify access token
+    const isValidToken = await verifyPasswordAccessToken(supabase, user.id, accessToken)
+    if (!isValidToken) {
       return NextResponse.json(
-        { error: 'Invalid or expired MFA code' },
+        { error: 'Invalid or expired access token' },
         { status: 401 }
       )
     }

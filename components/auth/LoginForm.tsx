@@ -10,6 +10,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Eye, EyeOff, Lock, Mail } from 'lucide-react'
+import { createClient } from '@/lib/supabase/client'
 
 const loginSchema = z.object({
   email: z.string().email('Invalid email address'),
@@ -70,11 +71,34 @@ export function LoginForm() {
         return
       }
 
-      // Store session data
-      if (result.session) {
+      // Store session data and set cookies using browser client
+      if (result.session && result.session.access_token && result.session.refresh_token) {
+        try {
+          // Set session in browser client to establish cookies
+          const supabase = createClient()
+          const { error: sessionError } = await supabase.auth.setSession({
+            access_token: result.session.access_token,
+            refresh_token: result.session.refresh_token,
+          })
+          
+          if (sessionError) {
+            console.error('Failed to set session:', sessionError)
+            // Continue anyway - might still work
+          }
+        } catch (sessionErr) {
+          console.error('Error setting session:', sessionErr)
+          // Continue anyway
+        }
+        
+        // Also store in sessionStorage for client-side access
         sessionStorage.setItem('session', JSON.stringify(result.session))
         sessionStorage.setItem('encryptionKeySalt', result.encryptionKeySalt)
         sessionStorage.setItem('user', JSON.stringify(result.user))
+      } else {
+        console.error('Invalid session data received from server')
+        setError('Failed to establish session. Please try again.')
+        setIsLoading(false)
+        return
       }
 
       router.push('/dashboard')

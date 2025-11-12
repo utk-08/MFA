@@ -62,23 +62,33 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // Mark code as used
-    await supabase
-      .from('password_access_codes')
-      .update({ used: true })
-      .eq('id', validCode.id)
-
-    // Generate temporary access token (valid for this request only)
-    // In a real implementation, you might want to create a short-lived session
+    // Generate temporary access token valid for 1 hour
     const accessToken = crypto.randomUUID()
+    const expiresAt = new Date(Date.now() + 60 * 60 * 1000) // 1 hour from now
 
-    // Store access token temporarily (you could use Redis or similar)
-    // For now, we'll return it and the frontend will use it immediately
+    // Store access token in database
+    const { error: tokenError } = await supabase
+      .from('temporary_access_tokens')
+      .insert({
+        user_id: user.id,
+        token: accessToken,
+        expires_at: expiresAt.toISOString(),
+        used: false
+      })
+
+    if (tokenError) {
+      console.error('Failed to store access token:', tokenError)
+      return NextResponse.json(
+        { error: 'Failed to generate access token' },
+        { status: 500 }
+      )
+    }
 
     return NextResponse.json({
       success: true,
       verified: true,
-      accessToken, // Frontend will use this for password operations
+      accessToken,
+      expiresAt: expiresAt.toISOString(),
     })
   } catch (error) {
     console.error('Verify password access error:', error)
@@ -88,4 +98,3 @@ export async function POST(request: NextRequest) {
     )
   }
 }
-

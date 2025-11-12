@@ -27,7 +27,7 @@ interface PasswordFormProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   onSuccess: () => void
-  mfaCode?: string
+  accessToken?: string
   initialData?: {
     id: string
     title: string
@@ -39,7 +39,7 @@ interface PasswordFormProps {
   }
 }
 
-export function PasswordForm({ open, onOpenChange, onSuccess, initialData, mfaCode }: PasswordFormProps) {
+export function PasswordForm({ open, onOpenChange, onSuccess, initialData, accessToken }: PasswordFormProps) {
   const [showPassword, setShowPassword] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState('')
@@ -84,7 +84,7 @@ export function PasswordForm({ open, onOpenChange, onSuccess, initialData, mfaCo
     setError('')
 
     try {
-      if (!mfaCode) {
+      if (!accessToken) {
         setError('MFA verification required. Please request a new access code.')
         setIsLoading(false)
         return
@@ -102,7 +102,7 @@ export function PasswordForm({ open, onOpenChange, onSuccess, initialData, mfaCo
         },
         body: JSON.stringify({
           ...data,
-          mfaCode,
+          accessToken,
         }),
       })
 
@@ -272,4 +272,3 @@ export function PasswordForm({ open, onOpenChange, onSuccess, initialData, mfaCo
     </Dialog>
   )
 }
-

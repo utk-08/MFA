@@ -28,48 +28,66 @@ export default function DashboardPage() {
   const [isFormOpen, setIsFormOpen] = useState(false)
   const [isGeneratorOpen, setIsGeneratorOpen] = useState(false)
   const [editingPassword, setEditingPassword] = useState<Password | null>(null)
-  const [mfaCode, setMfaCode] = useState<string | null>(null)
+  const [accessToken, setAccessToken] = useState<string | null>(null)
   const [isMfaVerified, setIsMfaVerified] = useState(false)
   const router = useRouter()
 
   useEffect(() => {
-    // Check if user is logged in
-    const session = sessionStorage.getItem('session')
+    // Check if user is logged in and restore session to cookies if needed
+    const restoreSession = async () => {
+      const sessionStr = sessionStorage.getItem('session')
+      
+      if (!sessionStr) {
+        router.push('/login')
+        return
+      }
 
-    if (!session) {
-      router.push('/login')
-      return
+      try {
+        // Restore session to cookies using browser client
+        const session = JSON.parse(sessionStr)
+        if (session?.access_token && session?.refresh_token) {
+          const { createClient } = await import('@/lib/supabase/client')
+          const supabase = createClient()
+          await supabase.auth.setSession({
+            access_token: session.access_token,
+            refresh_token: session.refresh_token,
+          })
+        }
+      } catch (error) {
+        console.error('Failed to restore session:', error)
+        // Continue anyway - session might already be in cookies
+      }
+
+      // Don't auto-fetch passwords - wait for MFA verification
+      setIsLoading(false)
     }
 
-    // Don't auto-fetch passwords - wait for MFA verification
-    setIsLoading(false)
+    restoreSession()
   }, [router])
 
-  const handleMfaVerified = async (code: string) => {
-    setMfaCode(code)
+  const handleMfaVerified = async (token: string) => {
+    setAccessToken(token)
     setIsMfaVerified(true)
-    await fetchPasswords(code)
+    await fetchPasswords(token)
   }
 
-  const fetchPasswords = async (code: string) => {
+  const fetchPasswords = async (token: string) => {
     try {
       setIsLoading(true)
 
-      // Use POST for password access to securely pass MFA code
+      // Use GET with access token in header for password access
       const response = await fetch('/api/passwords', {
-        method: 'POST',
+        method: 'GET',
         headers: {
-          'Content-Type': 'application/json',
+          'x-access-token': token,
         },
-        body: JSON.stringify({
-          mfaCode: code,
-        }),
       })
 
       if (!response.ok) {
         if (response.status === 401) {
           setIsMfaVerified(false)
-          setMfaCode(null)
+          setAccessToken(null)
+          sessionStorage.removeItem('passwordAccessToken')
           return
         }
         throw new Error('Failed to fetch passwords')
@@ -85,7 +103,7 @@ export default function DashboardPage() {
   }
 
   const handleAddPassword = () => {
-    if (!mfaCode) {
+    if (!accessToken) {
       setIsMfaVerified(false)
       return
     }
@@ -94,7 +112,7 @@ export default function DashboardPage() {
   }
 
   const handleEditPassword = (password: Password) => {
-    if (!mfaCode) {
+    if (!accessToken) {
       setIsMfaVerified(false)
       return
     }
@@ -103,7 +121,7 @@ export default function DashboardPage() {
   }
 
   const handleDeletePassword = async (id: string) => {
-    if (!mfaCode) {
+    if (!accessToken) {
       setIsMfaVerified(false)
       return
     }
@@ -119,7 +137,7 @@ export default function DashboardPage() {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          mfaCode: mfaCode,
+          accessToken: accessToken,
         }),
       })
 
@@ -135,8 +153,8 @@ export default function DashboardPage() {
   }
 
   const handleFormSuccess = async () => {
-    if (mfaCode) {
-      await fetchPasswords(mfaCode)
+    if (accessToken) {
+      await fetchPasswords(accessToken)
     }
     setIsFormOpen(false)
     setEditingPassword(null)
@@ -298,7 +316,7 @@ export default function DashboardPage() {
         onOpenChange={setIsFormOpen}
         onSuccess={handleFormSuccess}
         initialData={editingPassword || undefined}
-        mfaCode={mfaCode || undefined}
+        accessToken={accessToken || undefined}
       />
 
       <PasswordGenerator

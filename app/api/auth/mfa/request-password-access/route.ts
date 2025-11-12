@@ -1,28 +1,51 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { generateMFACode, hashMFACode } from '@/lib/mfa'
-import { sendMFAEmail } from '@/lib/email'
+import { sendPasswordAccessEmail } from '@/lib/email'
 
 export async function POST(request: NextRequest) {
   try {
     const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
+    const { data: { user }, error: userError } = await supabase.auth.getUser()
+    const { data: { session }, error: sessionError } = await supabase.auth.getSession()
 
-    if (!user) {
+    // Log authentication details for debugging
+    if (process.env.NODE_ENV === 'development') {
+      console.log('Auth check:', {
+        hasUser: !!user,
+        hasSession: !!session,
+        userError: userError?.message,
+        sessionError: sessionError?.message,
+      })
+    }
+
+    if (!user || !session) {
+      console.error('Authentication failed:', {
+        user: user ? 'exists' : 'missing',
+        session: session ? 'exists' : 'missing',
+        userError: userError?.message,
+        sessionError: sessionError?.message,
+      })
       return NextResponse.json(
-        { error: 'Unauthorized' },
+        { 
+          error: 'Unauthorized. Please log in again.',
+          details: process.env.NODE_ENV === 'development' 
+            ? { userError: userError?.message, sessionError: sessionError?.message }
+            : undefined
+        },
         { status: 401 }
       )
     }
 
     // Get user record
-    const { data: userData, error: userError } = await supabase
+    const { data: userData, error: dbUserError } = await supabase
       .from('users')
       .select('email, mfa_enabled')
       .eq('id', user.id)
       .single()
 
-    if (userError || !userData) {
+    if (dbUserError || !userData) {
+      console.error('User record not found:', dbUserError)
       return NextResponse.json(
         { error: 'User not found' },
         { status: 404 }
@@ -56,8 +79,8 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // Send email with code
-    const emailResult = await sendMFAEmail(userData.email, code)
+    // Send email with code using password access email template
+    const emailResult = await sendPasswordAccessEmail(userData.email, code)
 
     if (!emailResult.success) {
       // Still return success if email fails (for development)

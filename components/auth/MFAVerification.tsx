@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Shield } from 'lucide-react'
+import { createClient } from '@/lib/supabase/client'
 
 export function MFAVerification() {
   const [code, setCode] = useState('')
@@ -121,6 +122,15 @@ export function MFAVerification() {
         const loginResult = await loginResponse.json()
 
         if (loginResponse.ok && loginResult.success) {
+          // Set session in browser client to establish cookies
+          if (loginResult.session) {
+            const supabase = createClient()
+            await supabase.auth.setSession({
+              access_token: loginResult.session.access_token,
+              refresh_token: loginResult.session.refresh_token,
+            })
+          }
+          
           // Store session data
           sessionStorage.setItem('session', JSON.stringify(loginResult.session))
           sessionStorage.setItem('encryptionKeySalt', loginResult.encryptionKeySalt)

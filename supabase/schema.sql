@@ -137,3 +137,32 @@ CREATE POLICY "Users can update their own password access codes"
     ON public.password_access_codes FOR UPDATE
     USING (auth.uid() = user_id);
 
+-- Create temporary_access_tokens table for MFA token-based access
+CREATE TABLE IF NOT EXISTS public.temporary_access_tokens (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    user_id UUID NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+    token TEXT NOT NULL UNIQUE,
+    expires_at TIMESTAMP WITH TIME ZONE NOT NULL,
+    used BOOLEAN DEFAULT FALSE,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT TIMEZONE('utc'::text, NOW()) NOT NULL
+);
+
+-- Create indexes for temporary_access_tokens
+CREATE INDEX IF NOT EXISTS idx_temporary_access_tokens_user_id ON public.temporary_access_tokens(user_id);
+CREATE INDEX IF NOT EXISTS idx_temporary_access_tokens_token ON public.temporary_access_tokens(token);
+
+-- Enable Row Level Security for temporary_access_tokens
+ALTER TABLE public.temporary_access_tokens ENABLE ROW LEVEL SECURITY;
+
+-- RLS Policies for temporary_access_tokens table
+CREATE POLICY "Users can view their own temporary access tokens"
+    ON public.temporary_access_tokens FOR SELECT
+    USING (auth.uid() = user_id);
+
+CREATE POLICY "Users can insert their own temporary access tokens"
+    ON public.temporary_access_tokens FOR INSERT
+    WITH CHECK (auth.uid() = user_id);
+
+CREATE POLICY "Users can update their own temporary access tokens"
+    ON public.temporary_access_tokens FOR UPDATE
+    USING (auth.uid() = user_id);
